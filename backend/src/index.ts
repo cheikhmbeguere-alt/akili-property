@@ -1,4 +1,5 @@
 import express, { Application, Request, Response } from 'express';
+import path from 'path';
 import cors from 'cors';
 import helmet from 'helmet';
 import dotenv from 'dotenv';
@@ -34,6 +35,10 @@ dotenv.config();
 
 const app: Application = express();
 const PORT = process.env.PORT || 3000;
+
+// Derrière le nginx de la box : sans cela, req.ip vaut l'IP de nginx et le
+// limiteur de débit compterait tous les utilisateurs comme un seul.
+if (process.env.TRUST_PROXY) app.set('trust proxy', parseInt(process.env.TRUST_PROXY, 10));
 
 // Middleware de sécurité
 app.use(helmet());
@@ -107,6 +112,16 @@ app.get('/health', async (req: Request, res: Response) => {
     });
   }
 });
+
+// Application compilée (production) : servie par l'API elle-même, avec repli
+// sur index.html pour les routes du routeur React (/quittances, /auth-callback…).
+if (process.env.STATIC_DIR) {
+  const staticDir = path.resolve(process.env.STATIC_DIR);
+  app.use(express.static(staticDir, { index: false, maxAge: '1h' }));
+  app.get(/^(?!\/api\/).*/, (req: Request, res: Response) => {
+    res.sendFile(path.join(staticDir, 'index.html'));
+  });
+}
 
 // Route 404
 app.use((req: Request, res: Response) => {
