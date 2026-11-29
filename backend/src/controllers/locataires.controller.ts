@@ -19,8 +19,9 @@ export const getAllLocataires = async (req: AuthRequest, res: Response) => {
         SELECT DISTINCT b2.locataire_id FROM baux b2
         JOIN lots lot2 ON b2.lot_id = lot2.id
         WHERE lot2.immeuble_id IN (SELECT immeuble_id FROM sci_immeuble WHERE sci_id IN (${ph}))
-      ) OR NOT EXISTS (SELECT 1 FROM baux b3 WHERE b3.locataire_id = l.id))`);
-      params.push(...sciIds);
+      ) OR (NOT EXISTS (SELECT 1 FROM baux b3 WHERE b3.locataire_id = l.id)
+            AND l.tenant_id = $${sciIds.length + 1}))`);
+      params.push(...sciIds, req.user!.tenantId ?? -1);
     }
     if (search) {
       params.push(`%${search}%`);

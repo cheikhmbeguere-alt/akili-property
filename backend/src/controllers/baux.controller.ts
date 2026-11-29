@@ -141,6 +141,28 @@ export const createBail = async (req: AuthRequest, res: Response) => {
       });
     }
 
+    // Le lot et le locataire doivent être visibles de l'appelant (RLS), et le
+    // locataire appartenir au même client que le lot : sinon on pourrait
+    // « attraper » le locataire d'un autre client en devinant son id.
+    const verif = await pool.query(
+      `SELECT
+         (SELECT s.tenant_id FROM lots l
+            JOIN sci_immeuble si ON si.immeuble_id = l.immeuble_id
+            JOIN sci s ON s.id = si.sci_id
+           WHERE l.id = $1 ORDER BY si.sci_id LIMIT 1) AS lot_tenant,
+         EXISTS (SELECT 1 FROM lots WHERE id = $1) AS lot_visible,
+         (SELECT tenant_id FROM locataires WHERE id = $2) AS loc_tenant,
+         EXISTS (SELECT 1 FROM locataires WHERE id = $2) AS loc_visible`,
+      [lot_id, locataire_id]
+    );
+    const v = verif.rows[0];
+    if (!v.lot_visible || !v.loc_visible) {
+      return res.status(404).json({ error: 'Lot ou locataire introuvable' });
+    }
+    if (v.loc_tenant !== null && v.lot_tenant !== null && v.loc_tenant !== v.lot_tenant) {
+      return res.status(400).json({ error: 'Le locataire appartient à un autre client que le lot' });
+    }
+
     // Vérifier que le lot n'est pas déjà loué
     const existingBail = await pool.query(
       `SELECT id FROM baux 
@@ -195,8 +217,9 @@ export const createBail = async (req: AuthRequest, res: Response) => {
       ]
     );
 
-    // Locataire créé sans tenant (par le superadmin) : il prend celui de la SCI du lot
-    await pool.query(
+    // Locataire créé sans tenant (par le superadmin) : il prend celui de la SCI
+    // du lot. Réservé au superadmin, seul à pouvoir créer un locataire sans tenant.
+    if (req.user!.role === 'superadmin') await pool.query(
       `UPDATE locataires SET tenant_id = (
          SELECT s.tenant_id FROM lots l
          JOIN sci_immeuble si ON si.immeuble_id = l.immeuble_id

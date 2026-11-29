@@ -78,7 +78,7 @@ const limiteConnexion = rateLimit({
   max: 20,
   message: { error: 'Trop de tentatives de connexion, réessayez dans 15 minutes' },
 });
-app.use('/api/auth/login', limiteConnexion);
+app.use(['/api/auth/login', '/api/portail/login'], limiteConnexion);
 app.use('/api/', limiter);
 
 // Body parser
