@@ -82,3 +82,29 @@ export function immobilierProbable(s: SocietePilote): { immobilier: boolean; rai
   const d = detecterParIdentite({ nom: s.nom, codeNaf: null });
   return { immobilier: d.immobilier, raisons: d.raisons };
 }
+
+// ─── Contacts (accès des clients) ─────────────────────────────────────────────
+export interface ContactPilote {
+  id: string;
+  prenom: string;
+  nom: string;
+  email: string;
+  // null = contact du client entier ; sinon la société à laquelle il est rattaché
+  societe: SocietePilote | null;
+}
+
+export async function contactsPilote(clientId: string): Promise<ContactPilote[]> {
+  const r = await base().query(
+    `SELECT c.id, c.first_name AS prenom, c.last_name AS nom, lower(trim(c.email)) AS email,
+            s.id AS s_id, s.name AS s_nom, s.siret AS s_siret, s.forme_juridique AS s_forme,
+            s.address AS s_adresse, s.pennylane_company_id AS s_pl
+       FROM contacts c
+       LEFT JOIN societes s ON s.id = c.societe_id
+      WHERE (c.client_id = $1 OR (c.client_id IS NULL AND s.client_id = $1 AND NOT s.is_archived))
+        AND c.email IS NOT NULL AND trim(c.email) <> ''
+      ORDER BY c.last_name, c.first_name`, [clientId]);
+  return r.rows.map((x: any) => ({
+    id: x.id, prenom: x.prenom, nom: x.nom, email: x.email,
+    societe: x.s_id ? { id: x.s_id, nom: x.s_nom, siret: x.s_siret, forme_juridique: x.s_forme, adresse: x.s_adresse, pennylane_company_id: x.s_pl } : null,
+  }));
+}

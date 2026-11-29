@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { pilotClientsAPI } from '../services/api'
+import AccesPilot from './AccesPilot'
 
 // Import d'un client depuis la base clients du cabinet (akili-pilot), superadmin.
 // Charte AKILI : noir, or #AF9500 en accent (#756400 pour du texte sur clair),
@@ -59,6 +60,7 @@ export default function ClientsPilot({ open, onClose }: { open: boolean; onClose
   const [enCours, setEnCours] = useState(false)
   const [resultat, setResultat] = useState<{ client: string; cree: boolean; lignes: Resultat[] } | null>(null)
   const [erreurImport, setErreurImport] = useState<string | null>(null)
+  const [onglet, setOnglet] = useState<'societes' | 'acces'>('societes')
 
   const clients = useQuery<ClientPilote[]>({
     queryKey: ['pilot-clients'],
@@ -113,7 +115,7 @@ export default function ClientsPilot({ open, onClose }: { open: boolean; onClose
     }
   }
 
-  const choisir = (id: string) => { setClientId(id); setResultat(null); setErreurImport(null) }
+  const choisir = (id: string) => { setClientId(id); setResultat(null); setErreurImport(null); setOnglet('societes') }
   const fermer = () => { setClientId(null); setResultat(null); setErreurImport(null); onClose() }
 
   const champ = 'rounded-[2px] border border-[#E5E5E5] bg-white px-3 py-2 text-sm text-[#111111] outline-none focus:border-[#AF9500]'
@@ -163,8 +165,20 @@ export default function ClientsPilot({ open, onClose }: { open: boolean; onClose
 
             {/* Sociétés du client */}
             <div className="flex flex-1 flex-col overflow-hidden">
+              {clientId && (
+                <div className="flex gap-6 border-b border-[#E5E5E5] px-6">
+                  {([['societes', 'Sociétés'], ['acces', 'Accès du client']] as const).map(([k, l]) => (
+                    <button key={k} onClick={() => setOnglet(k)}
+                      className={`-mb-px border-b-2 py-3 text-sm font-medium ${onglet === k ? 'border-[#AF9500] text-[#111111]' : 'border-transparent text-[#6B6B6B] hover:text-[#111111]'}`}>
+                      {l}
+                    </button>
+                  ))}
+                </div>
+              )}
               {!clientId ? (
                 <p className="m-auto px-6 text-sm text-[#6B6B6B]">Choisissez un client à gauche.</p>
+              ) : onglet === 'acces' ? (
+                <AccesPilot clientId={clientId} importe={!!client?.tenant} />
               ) : societes.error ? (
                 <p className="m-6 text-sm text-[#B3261E]">{erreurDe(societes.error)}</p>
               ) : (

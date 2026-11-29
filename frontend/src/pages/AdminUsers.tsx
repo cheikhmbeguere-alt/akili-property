@@ -15,8 +15,9 @@ const ROLE_CONFIG: Record<Role, { label: string; desc: string }> = {
   admin:  { label: 'Administrateur', desc: 'Accès complet et gestion des utilisateurs' },
 }
 
-function RoleBadge({ role }: { role: Role }) {
-  const c = ROLE_CONFIG[role] ?? ROLE_CONFIG.viewer
+function RoleBadge({ role }: { role: Role | 'superadmin' }) {
+  // superadmin AKILI : hors des rôles attribuables, mais affiché tel quel
+  const c = role === 'superadmin' ? { label: 'Super Admin' } : (ROLE_CONFIG[role] ?? ROLE_CONFIG.viewer)
   return (
     <span className="badge-termine">{c.label}</span>
   )

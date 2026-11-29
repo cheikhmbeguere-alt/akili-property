@@ -263,6 +263,8 @@ export const pilotClientsAPI = {
   getSocietes: (clientId: string) => api.get(`/pilot-clients/${encodeURIComponent(clientId)}/societes`),
   importer:    (clientId: string, societes: string[]) =>
     api.post(`/pilot-clients/${encodeURIComponent(clientId)}/importer`, { societes }),
+  getAcces:     (clientId: string) => api.get(`/pilot-clients/${encodeURIComponent(clientId)}/acces`),
+  synchroniser: (clientId: string) => api.post(`/pilot-clients/${encodeURIComponent(clientId)}/acces/synchroniser`),
 }
 
 export default api
