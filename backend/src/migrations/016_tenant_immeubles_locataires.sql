@@ -6,7 +6,8 @@
 -- était donc refusé par la RLS pour tout le monde sauf le superadmin.
 -- Après : immeubles et locataires portent le tenant propriétaire. Un immeuble
 -- encore sans SCI, et tout locataire du tenant, sont visibles de l'admin et de
--- l'éditeur de CE tenant. Le viewer garde la règle d'avant.
+-- l'éditeur de CE tenant ; un locataire du tenant est visible de l'admin, et
+-- de l'éditeur seulement tant qu'il n'a aucun bail. Sinon, règle par SCI.
 
 ALTER TABLE immeubles  ADD COLUMN IF NOT EXISTS tenant_id INTEGER REFERENCES tenants(id) ON DELETE SET NULL;
 ALTER TABLE locataires ADD COLUMN IF NOT EXISTS tenant_id INTEGER REFERENCES tenants(id) ON DELETE SET NULL;
@@ -86,11 +87,20 @@ RETURNS BOOLEAN LANGUAGE sql STABLE SECURITY DEFINER AS $$
   SELECT
     current_setting('app.user_id', true) = ''
     OR current_setting('app.user_role', true) = 'superadmin'
-    -- Admin et éditeur : tous les locataires de leur tenant (l'appli restreint ensuite l'éditeur)
+    -- Admin : tous les locataires de son tenant
     OR (
-      current_setting('app.user_role', true) IN ('admin', 'editor')
+      current_setting('app.user_role', true) = 'admin'
       AND loc.tenant_id IS NOT NULL
       AND loc.tenant_id::text = current_setting('app.tenant_id', true)
+    )
+    -- Éditeur : seulement les locataires de son tenant SANS bail (le temps de
+    -- les créer puis de signer le bail) ; une fois liés, la règle par SCI
+    -- ci-dessous s'applique (pas d'accès aux locataires des SCI non autorisées).
+    OR (
+      current_setting('app.user_role', true) = 'editor'
+      AND loc.tenant_id IS NOT NULL
+      AND loc.tenant_id::text = current_setting('app.tenant_id', true)
+      AND NOT EXISTS (SELECT 1 FROM baux b WHERE b.locataire_id = loc.id)
     )
     -- Règle d'avant (viewer, et locataires sans tenant renseigné) : à travers un bail
     OR (
