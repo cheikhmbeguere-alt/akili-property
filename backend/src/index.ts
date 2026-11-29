@@ -1,3 +1,7 @@
+// Dates SQL (DATE) lues à minuit UTC : sans cela, sur une machine à l'heure de
+// Paris, le 01/03 revient en « 28/02 23:00 » (décalage d'un jour dans les formulaires).
+process.env.TZ = 'UTC';
+
 import express, { Application, Request, Response } from 'express';
 import path from 'path';
 import cors from 'cors';
@@ -62,10 +66,19 @@ app.use(cors({
 }));
 
 // Rate limiting
+// Usage normal : un écran fait une dizaine d'appels ; 100 par 15 min bloquait
+// un utilisateur qui saisit ses lots. 2 000 par 15 min et par IP, et une
+// limite stricte à part sur la connexion (essais de mots de passe).
 const limiter = rateLimit({
-  windowMs: 15 * 60 * 1000, // 15 minutes
-  max: 100 // limite à 100 requêtes par IP
+  windowMs: 15 * 60 * 1000,
+  max: 2000,
 });
+const limiteConnexion = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 20,
+  message: { error: 'Trop de tentatives de connexion, réessayez dans 15 minutes' },
+});
+app.use('/api/auth/login', limiteConnexion);
 app.use('/api/', limiter);
 
 // Body parser

@@ -195,6 +195,17 @@ export const createBail = async (req: AuthRequest, res: Response) => {
       ]
     );
 
+    // Locataire créé sans tenant (par le superadmin) : il prend celui de la SCI du lot
+    await pool.query(
+      `UPDATE locataires SET tenant_id = (
+         SELECT s.tenant_id FROM lots l
+         JOIN sci_immeuble si ON si.immeuble_id = l.immeuble_id
+         JOIN sci s ON s.id = si.sci_id
+         WHERE l.id = $2 ORDER BY si.sci_id LIMIT 1)
+       WHERE id = $1 AND tenant_id IS NULL`,
+      [locataire_id, lot_id]
+    );
+
     // Log de l'activité
     await pool.query(
       `INSERT INTO audit_logs (user_id, action, entity_type, entity_id, details) 
