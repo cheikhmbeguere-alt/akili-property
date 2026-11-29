@@ -4,6 +4,9 @@ import { useNavigate } from 'react-router-dom'
 import toast from 'react-hot-toast'
 import { tenantsAPI, adminAPI } from '../services/api'
 import { useRole } from '../hooks/useRole'
+import PennylaneClients from '../components/PennylaneClients'
+import { Landmark, Users, Building2, Lock, Plus, Download } from 'lucide-react'
+import { PageHeader, KpiTile, EmptyState, Spinner, fmtNombre } from '../components/ui'
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 interface Tenant {
@@ -41,12 +44,8 @@ function slugify(str: string) {
 
 function StatusBadge({ active }: { active: boolean }) {
   return (
-    <span className="text-xs px-2 py-0.5 rounded-full font-medium"
-      style={{
-        backgroundColor: active ? '#dcfce7' : '#fee2e2',
-        color: active ? '#16a34a' : '#dc2626',
-      }}>
-      {active ? '● Actif' : '● Inactif'}
+    <span className={active ? 'badge-actif' : 'badge-termine'}>
+      {active ? 'Actif' : 'Inactif'}
     </span>
   )
 }
@@ -63,6 +62,7 @@ export default function AdminTenants() {
   const [adminForm, setAdminForm]       = useState<AdminForm>(emptyAdminForm)
   const [withAdmin, setWithAdmin]       = useState(true)
   const [loading, setLoading]           = useState(false)
+  const [showPennylane, setShowPennylane] = useState(false)
 
   const { data: tenants = [], isLoading } = useQuery<Tenant[]>({
     queryKey: ['tenants'],
@@ -72,12 +72,7 @@ export default function AdminTenants() {
 
   if (!isSuperAdmin) {
     return (
-      <div className="p-8 flex flex-col items-center justify-center gap-3 py-20">
-        <span style={{ fontSize: '40px' }}>🔒</span>
-        <p className="text-sm font-medium" style={{ color: '#1a1a1a' }}>
-          Accès réservé au Super Admin
-        </p>
-      </div>
+      <EmptyState icon={Lock} title="Accès réservé au Super Admin" />
     )
   }
 
@@ -155,111 +150,81 @@ export default function AdminTenants() {
     }
   }
 
-  const inputCls = 'w-full border rounded-lg px-3 py-2 text-sm outline-none focus:border-stone-400 transition-colors'
-  const labelCls = 'block text-xs font-semibold mb-1'
+  const inputCls = 'input-field'
+  const labelCls = 'block text-xs font-medium mb-1 text-neutral-700'
 
   const totalUsers = tenants.reduce((s, t) => s + Number(t.nb_users), 0)
   const totalScis  = tenants.reduce((s, t) => s + Number(t.nb_sci), 0)
 
   return (
-    <div className="p-4 sm:p-8 max-w-5xl mx-auto">
-      {/* Header */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between mb-6">
-        <div>
-          <h1 className="text-2xl font-bold" style={{ color: '#1a1a1a' }}>Gestion des clients</h1>
-          <p className="text-sm mt-0.5" style={{ color: '#9ca3af' }}>
-            {tenants.length} client(s) — isolation multi-client
-          </p>
-        </div>
-        <button
-          onClick={openCreate}
-          className="flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold text-white"
-          style={{ backgroundColor: '#978A47' }}>
-          + Nouveau client
-        </button>
+    <div>
+      <PageHeader
+        title="Gestion des clients"
+        subtitle={`${fmtNombre(tenants.length)} client(s), isolation multi-client`}
+        actions={<>
+          <button onClick={() => setShowPennylane(true)} className="btn-secondary">
+            <Download size={16} strokeWidth={1.5} aria-hidden /> Importer depuis Pennylane
+          </button>
+          <button onClick={openCreate} className="btn-primary">
+            <Plus size={16} strokeWidth={1.5} aria-hidden /> Nouveau client
+          </button>
+        </>}
+      />
+
+      {/* Indicateurs */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
+        <KpiTile label="Clients" value={fmtNombre(tenants.length)} icon={Landmark} />
+        <KpiTile label="Utilisateurs" value={fmtNombre(totalUsers)} icon={Users} />
+        <KpiTile label="Sociétés (SCI)" value={fmtNombre(totalScis)} icon={Building2} />
       </div>
 
-      {/* KPIs */}
-      <div className="grid grid-cols-3 gap-4 mb-6">
-        {[
-          { label: 'Clients', value: tenants.length,                    emoji: '🏛️' },
-          { label: 'Utilisateurs', value: totalUsers,                    emoji: '👥' },
-          { label: 'Sociétés (SCI)', value: totalScis,                   emoji: '🏢' },
-        ].map(k => (
-          <div key={k.label} className="bg-white rounded-xl border p-4 flex items-center gap-3"
-            style={{ borderColor: '#e2e8f0' }}>
-            <span style={{ fontSize: '24px' }}>{k.emoji}</span>
-            <div>
-              <p className="text-xl font-bold" style={{ color: '#1a1a1a' }}>{k.value}</p>
-              <p className="text-xs" style={{ color: '#9ca3af' }}>{k.label}</p>
-            </div>
-          </div>
-        ))}
-      </div>
-
-      {/* Table */}
-      <div className="bg-white rounded-xl border overflow-hidden" style={{ borderColor: '#e2e8f0' }}>
+      {/* Tableau */}
+      <div className="card overflow-hidden">
         {isLoading ? (
-          <div className="flex justify-center py-16">
-            <div className="animate-spin rounded-full h-8 w-8 border-2 border-t-transparent"
-              style={{ borderColor: '#978A47', borderTopColor: 'transparent' }} />
-          </div>
+          <div className="flex justify-center py-16"><Spinner size={28} /></div>
         ) : tenants.length === 0 ? (
-          <div className="py-16 text-center">
-            <p style={{ fontSize: '40px' }}>🏛️</p>
-            <p className="text-sm mt-2" style={{ color: '#9ca3af' }}>Aucun client — cliquez sur "Nouveau client"</p>
-          </div>
+          <EmptyState title="Aucun client" hint="Créez le premier avec « Nouveau client »." />
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-sm">
+            <table className="table-akili">
               <thead>
-                <tr style={{ backgroundColor: '#faf9f7', borderBottom: '1px solid #ede9e6' }}>
+                <tr>
                   {['Client', 'Identifiant', 'Utilisateurs', 'Sociétés', 'Statut', 'Actions'].map(h => (
-                    <th key={h} className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide"
-                      style={{ color: '#9ca3af' }}>{h}</th>
+                    <th key={h} className={h === 'Utilisateurs' || h === 'Sociétés' ? 'num' : ''}>{h}</th>
                   ))}
                 </tr>
               </thead>
               <tbody>
                 {tenants.map(t => (
-                  <tr key={t.id} className="border-b" style={{ borderColor: '#f5f3f0' }}>
-                    <td className="px-4 py-3">
+                  <tr key={t.id} className="table-row-hover">
+                    <td>
                       <div className="flex items-center gap-2">
-                        <div className="w-8 h-8 rounded-lg flex items-center justify-center text-white text-xs font-bold flex-shrink-0"
-                          style={{ backgroundColor: '#978A47' }}>
+                        <div className="w-8 h-8 rounded-full flex items-center justify-center text-white text-xs font-semibold flex-shrink-0 bg-black font-heading">
                           {t.name.charAt(0).toUpperCase()}
                         </div>
-                        <span className="font-semibold" style={{ color: '#1a1a1a' }}>{t.name}</span>
+                        <span className="font-medium text-neutral-900">{t.name}</span>
                       </div>
                     </td>
-                    <td className="px-4 py-3">
-                      <code className="text-xs px-1.5 py-0.5 rounded" style={{ backgroundColor: '#f1f5f9', color: '#475569' }}>
-                        {t.slug}
-                      </code>
+                    <td>
+                      <code className="text-xs px-1.5 py-0.5 rounded-sm bg-neutral-100 text-neutral-600">{t.slug}</code>
                     </td>
-                    <td className="px-4 py-3">
+                    <td className="num">
                       <button
                         onClick={() => navigate('/admin/utilisateurs', { state: { filterTenant: t.id } })}
-                        className="text-sm font-semibold hover:underline"
-                        style={{ color: '#978A47' }}>
-                        {t.nb_users} utilisateur{Number(t.nb_users) !== 1 ? 's' : ''}
+                        className="link-gold text-sm font-sans">
+                        {fmtNombre(t.nb_users)} utilisateur{Number(t.nb_users) !== 1 ? 's' : ''}
                       </button>
                     </td>
-                    <td className="px-4 py-3 text-sm" style={{ color: '#6b7280' }}>
-                      {t.nb_sci} société{Number(t.nb_sci) !== 1 ? 's' : ''}
+                    <td className="num text-neutral-500">
+                      {fmtNombre(t.nb_sci)} société{Number(t.nb_sci) !== 1 ? 's' : ''}
                     </td>
-                    <td className="px-4 py-3"><StatusBadge active={t.is_active} /></td>
-                    <td className="px-4 py-3">
+                    <td><StatusBadge active={t.is_active} /></td>
+                    <td>
                       <div className="flex items-center gap-3">
-                        <button onClick={() => openEdit(t)}
-                          className="text-sm font-medium" style={{ color: '#978A47' }}>
-                          Modifier
-                        </button>
-                        <button onClick={() => toggleActive(t)}
-                          className="text-sm font-medium"
-                          style={{ color: t.is_active ? '#ef4444' : '#16a34a' }}>
-                          {t.is_active ? 'Désactiver' : 'Activer'}
-                        </button>
+                        <button onClick={() => openEdit(t)} className="link-gold text-sm font-sans">Modifier</button>
+                        {t.is_active
+                          ? <button onClick={() => toggleActive(t)} className="btn-danger font-sans">Désactiver</button>
+                          : <button onClick={() => toggleActive(t)} className="btn-ghost font-sans">Activer</button>}
                       </div>
                     </td>
                   </tr>
@@ -270,54 +235,55 @@ export default function AdminTenants() {
         )}
       </div>
 
+      <PennylaneClients open={showPennylane} onClose={() => setShowPennylane(false)} tenants={tenants} />
+
       {/* Modal create / edit */}
       {showForm && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4"
           style={{ backgroundColor: 'rgba(0,0,0,0.4)' }}
           onClick={() => setShowForm(false)}>
-          <div className="bg-white rounded-2xl shadow-xl w-full max-w-lg p-6 max-h-[90vh] overflow-y-auto"
+          <div className="bg-white rounded border border-neutral-200 shadow-xl w-full max-w-lg p-6 max-h-[90vh] overflow-y-auto"
             onClick={e => e.stopPropagation()}>
 
-            <h2 className="text-base font-bold mb-5" style={{ color: '#1a1a1a' }}>
+            <h2 className="section-title mb-5">
               {editingTenant ? `Modifier "${editingTenant.name}"` : 'Nouveau client'}
             </h2>
 
             <form onSubmit={handleSubmit} className="space-y-4">
               {/* Nom */}
               <div>
-                <label className={labelCls} style={{ color: '#374151' }}>Nom du client *</label>
+                <label className={labelCls}>Nom du client *</label>
                 <input
                   required
                   value={form.name}
                   onChange={e => handleNameChange(e.target.value)}
-                  className={inputCls} style={{ borderColor: '#e2e8f0' }}
+                  className={inputCls}
                   placeholder="Société de Gestion XYZ" />
               </div>
 
               {/* Slug (uniquement à la création) */}
               {!editingTenant && (
                 <div>
-                  <label className={labelCls} style={{ color: '#374151' }}>Identifiant unique *</label>
+                  <label className={labelCls}>Identifiant unique *</label>
                   <input
                     required
                     value={form.slug}
                     onChange={e => setF('slug', slugify(e.target.value))}
-                    className={inputCls} style={{ borderColor: '#e2e8f0' }}
+                    className={inputCls}
                     placeholder="client-xyz" />
-                  <p className="text-xs mt-1" style={{ color: '#9ca3af' }}>
-                    Généré automatiquement — ne peut pas être modifié après création
+                  <p className="text-xs mt-1 text-neutral-500">
+                    Généré automatiquement, ne peut pas être modifié après création
                   </p>
                 </div>
               )}
 
               {/* Compte admin (création uniquement) */}
               {!editingTenant && (
-                <div className="rounded-xl border p-4" style={{ borderColor: '#e2e8f0', backgroundColor: '#faf9f7' }}>
+                <div className="rounded border border-neutral-200 bg-akili-ivory p-4">
                   <label className="flex items-center gap-2 cursor-pointer mb-3">
-                    <input type="checkbox" checked={withAdmin} onChange={e => setWithAdmin(e.target.checked)}
-                      style={{ accentColor: '#978A47' }} />
-                    <span className="text-xs font-semibold uppercase tracking-wide" style={{ color: '#6b7280' }}>
-                      👤 Créer un administrateur pour ce client
+                    <input type="checkbox" checked={withAdmin} onChange={e => setWithAdmin(e.target.checked)} />
+                    <span className="text-xs font-semibold uppercase tracking-wide font-heading text-neutral-500">
+                      Créer un administrateur pour ce client
                     </span>
                   </label>
 
@@ -325,25 +291,25 @@ export default function AdminTenants() {
                     <div className="space-y-3">
                       <div className="grid grid-cols-2 gap-3">
                         <div>
-                          <label className={labelCls} style={{ color: '#374151' }}>Prénom</label>
+                          <label className={labelCls}>Prénom</label>
                           <input value={adminForm.first_name} onChange={e => setA('first_name', e.target.value)}
-                            className={inputCls} style={{ borderColor: '#e2e8f0' }} placeholder="Marie" />
+                            className={inputCls} placeholder="Marie" />
                         </div>
                         <div>
-                          <label className={labelCls} style={{ color: '#374151' }}>Nom</label>
+                          <label className={labelCls}>Nom</label>
                           <input value={adminForm.last_name} onChange={e => setA('last_name', e.target.value)}
-                            className={inputCls} style={{ borderColor: '#e2e8f0' }} placeholder="Martin" />
+                            className={inputCls} placeholder="Martin" />
                         </div>
                       </div>
                       <div>
-                        <label className={labelCls} style={{ color: '#374151' }}>Email admin</label>
+                        <label className={labelCls}>Email admin</label>
                         <input type="email" value={adminForm.email} onChange={e => setA('email', e.target.value)}
-                          className={inputCls} style={{ borderColor: '#e2e8f0' }} placeholder="admin@client.fr" />
+                          className={inputCls} placeholder="admin@client.fr" />
                       </div>
                       <div>
-                        <label className={labelCls} style={{ color: '#374151' }}>Mot de passe (min. 8 car.)</label>
+                        <label className={labelCls}>Mot de passe (min. 8 car.)</label>
                         <input type="password" value={adminForm.password} onChange={e => setA('password', e.target.value)}
-                          className={inputCls} style={{ borderColor: '#e2e8f0' }} placeholder="••••••••" />
+                          className={inputCls} placeholder="••••••••" />
                       </div>
                     </div>
                   )}
@@ -352,13 +318,11 @@ export default function AdminTenants() {
 
               <div className="flex justify-end gap-3 pt-2">
                 <button type="button" onClick={() => setShowForm(false)}
-                  className="px-4 py-2 text-sm font-medium rounded-lg border"
-                  style={{ borderColor: '#e2e8f0', color: '#6b7280' }}>
+                  className="btn-secondary">
                   Annuler
                 </button>
                 <button type="submit" disabled={loading}
-                  className="px-4 py-2 text-sm font-medium rounded-lg text-white disabled:opacity-50"
-                  style={{ backgroundColor: '#978A47' }}>
+                  className="btn-primary">
                   {loading ? '…' : editingTenant ? 'Mettre à jour' : 'Créer le client'}
                 </button>
               </div>

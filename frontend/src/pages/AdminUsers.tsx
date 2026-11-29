@@ -4,22 +4,21 @@ import toast from 'react-hot-toast'
 import { adminAPI } from '../services/api'
 import { useRole } from '../hooks/useRole'
 import { useAuth } from '../hooks/useAuth'
+import { Lock, Plus } from 'lucide-react'
+import { PageHeader, Spinner } from '../components/ui'
 
 type Role = 'viewer' | 'editor' | 'admin'
 
-const ROLE_CONFIG: Record<Role, { label: string; color: string; bg: string; desc: string }> = {
-  viewer: { label: 'Lecteur',        color: '#6b7280', bg: '#f1f5f9', desc: 'Lecture seule — aucune action' },
-  editor: { label: 'Éditeur',        color: '#978A47', bg: '#F5F0DC', desc: 'Créer et modifier — pas de suppression' },
-  admin:  { label: 'Administrateur', color: '#1a1a1a', bg: '#e2e8f0', desc: 'Accès complet + gestion des utilisateurs' },
+const ROLE_CONFIG: Record<Role, { label: string; desc: string }> = {
+  viewer: { label: 'Lecteur',        desc: 'Lecture seule, aucune action' },
+  editor: { label: 'Éditeur',        desc: 'Créer et modifier, pas de suppression' },
+  admin:  { label: 'Administrateur', desc: 'Accès complet et gestion des utilisateurs' },
 }
 
 function RoleBadge({ role }: { role: Role }) {
   const c = ROLE_CONFIG[role] ?? ROLE_CONFIG.viewer
   return (
-    <span className="text-xs px-2 py-0.5 rounded-full font-semibold"
-      style={{ backgroundColor: c.bg, color: c.color }}>
-      {c.label}
-    </span>
+    <span className="badge-termine">{c.label}</span>
   )
 }
 
@@ -51,8 +50,8 @@ export default function AdminUsers() {
   if (!isAdmin) {
     return (
       <div className="p-8 flex flex-col items-center justify-center gap-3 py-20">
-        <span style={{ fontSize: '40px' }}>🔒</span>
-        <p className="text-sm font-medium" style={{ color: '#1a1a1a' }}>Accès réservé aux administrateurs</p>
+        <Lock size={24} strokeWidth={1.5} className="text-neutral-400" aria-hidden />
+        <p className="text-sm font-medium text-neutral-700">Accès réservé aux administrateurs</p>
       </div>
     )
   }
@@ -108,94 +107,81 @@ export default function AdminUsers() {
     }
   }
 
-  const inputCls = 'w-full border rounded-lg px-3 py-2 text-sm outline-none focus:border-stone-400 transition-colors'
-  const labelCls = 'block text-xs font-semibold mb-1'
+  const inputCls = 'input-field'
+  const labelCls = 'block text-xs font-medium mb-1 font-sans'
 
   return (
-    <div className="p-4 sm:p-8 max-w-4xl mx-auto">
-      {/* Header */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between mb-6">
-        <div>
-          <h1 className="text-2xl font-bold" style={{ color: '#1a1a1a' }}>Gestion des utilisateurs</h1>
-          <p className="text-sm mt-0.5" style={{ color: '#9ca3af' }}>
-            {users.length} compte(s) — accès et rôles
-          </p>
-        </div>
-        <button
-          onClick={openCreate}
-          className="flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold text-white"
-          style={{ backgroundColor: '#1a1a1a' }}
-        >
-          + Nouvel utilisateur
-        </button>
-      </div>
+    <div>
+      <PageHeader
+        title="Gestion des utilisateurs"
+        subtitle={`${users.length} compte(s), accès et rôles`}
+        actions={
+          <button onClick={openCreate} className="btn-primary">
+            <Plus size={16} strokeWidth={1.5} aria-hidden /> Nouvel utilisateur
+          </button>
+        }
+      />
 
       {/* Légende des rôles */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-6">
         {(Object.entries(ROLE_CONFIG) as [Role, typeof ROLE_CONFIG[Role]][]).map(([role, c]) => (
-          <div key={role} className="rounded-xl border p-3 flex items-start gap-3"
-            style={{ borderColor: '#e2e8f0' }}>
+          <div key={role} className="card p-3 flex items-start gap-3"
+           >
             <RoleBadge role={role} />
-            <p className="text-xs leading-relaxed" style={{ color: '#6b7280' }}>{c.desc}</p>
+            <p className="text-xs leading-relaxed" style={{ color: '#6B6B6B' }}>{c.desc}</p>
           </div>
         ))}
       </div>
 
       {/* Table */}
-      <div className="bg-white rounded-xl border overflow-hidden" style={{ borderColor: '#e2e8f0' }}>
+      <div className="card overflow-hidden">
         {isLoading ? (
           <div className="flex justify-center py-16">
-            <div className="animate-spin rounded-full h-8 w-8 border-2 border-t-transparent"
-              style={{ borderColor: '#978A47', borderTopColor: 'transparent' }} />
+            <Spinner size={28} />
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-sm">
+            <table className="table-akili">
               <thead>
-                <tr style={{ backgroundColor: '#faf9f7', borderBottom: '1px solid #ede9e6' }}>
+                <tr>
                   {['Utilisateur', 'Email', 'Rôle', 'Statut', 'Actions'].map(h => (
-                    <th key={h} className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide"
-                      style={{ color: '#9ca3af' }}>{h}</th>
+                    <th key={h}>{h}</th>
                   ))}
                 </tr>
               </thead>
               <tbody>
                 {users.map((u: any) => (
-                  <tr key={u.id} className="border-b" style={{ borderColor: '#f5f3f0' }}>
+                  <tr key={u.id} className="table-row-hover">
                     <td className="px-4 py-3">
                       <div className="flex items-center gap-2">
-                        <div className="rounded-full flex items-center justify-center text-white text-xs font-bold flex-shrink-0"
-                          style={{ backgroundColor: '#978A47', width: '28px', height: '28px' }}>
+                        <div className="rounded-full flex items-center justify-center text-white bg-black text-xs font-semibold flex-shrink-0"
+                          style={{ width: '28px', height: '28px' }}>
                           {u.first_name?.charAt(0)?.toUpperCase() || '?'}
                         </div>
-                        <span className="font-medium" style={{ color: '#1a1a1a' }}>
+                        <span className="font-medium" style={{ color: '#111111' }}>
                           {u.first_name} {u.last_name}
                           {u.id === me?.id && (
-                            <span className="ml-1 text-xs" style={{ color: '#9ca3af' }}>(vous)</span>
+                            <span className="ml-1 text-xs" style={{ color: '#6B6B6B' }}>(vous)</span>
                           )}
                         </span>
                       </div>
                     </td>
-                    <td className="px-4 py-3" style={{ color: '#6b7280' }}>{u.email}</td>
+                    <td className="px-4 py-3" style={{ color: '#6B6B6B' }}>{u.email}</td>
                     <td className="px-4 py-3"><RoleBadge role={u.role} /></td>
                     <td className="px-4 py-3">
-                      <span className="text-xs px-2 py-0.5 rounded-full font-medium"
-                        style={{
-                          backgroundColor: u.is_active ? '#dcfce7' : '#fee2e2',
-                          color: u.is_active ? '#16a34a' : '#dc2626',
-                        }}>
-                        {u.is_active ? '● Actif' : '● Inactif'}
+                      <span className={u.is_active ? 'badge-actif' : 'badge-termine'}>
+                        {u.is_active ? 'Actif' : 'Inactif'}
                       </span>
                     </td>
                     <td className="px-4 py-3">
                       <div className="flex items-center gap-3">
                         <button onClick={() => openEdit(u)}
-                          className="text-sm font-medium" style={{ color: '#978A47' }}>
+                          className="text-sm font-medium" style={{ color: '#756400' }}>
                           Modifier
                         </button>
                         {u.id !== me?.id && (
                           <button onClick={() => toggleActive(u)}
-                            className="text-sm font-medium" style={{ color: u.is_active ? '#ef4444' : '#16a34a' }}>
+                            className={u.is_active ? 'btn-danger' : 'btn-ghost'}>
                             {u.is_active ? 'Désactiver' : 'Activer'}
                           </button>
                         )}
@@ -214,64 +200,62 @@ export default function AdminUsers() {
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4"
           style={{ backgroundColor: 'rgba(0,0,0,0.4)' }}
           onClick={() => setShowForm(false)}>
-          <div className="bg-white rounded-2xl shadow-xl w-full max-w-md p-6"
+          <div className="bg-white rounded shadow-xl w-full max-w-md p-6"
             onClick={e => e.stopPropagation()}>
-            <h2 className="text-base font-bold mb-5" style={{ color: '#1a1a1a' }}>
+            <h2 className="section-title mb-5">
               {editingUser ? 'Modifier l\'utilisateur' : 'Nouvel utilisateur'}
             </h2>
             <form onSubmit={handleSubmit} className="space-y-4">
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className={labelCls} style={{ color: '#374151' }}>Prénom *</label>
+                  <label className={labelCls} style={{ color: '#2B2B2B' }}>Prénom *</label>
                   <input required value={form.first_name} onChange={e => set('first_name', e.target.value)}
-                    className={inputCls} style={{ borderColor: '#e2e8f0' }} placeholder="Jean" />
+                    className={inputCls} placeholder="Jean" />
                 </div>
                 <div>
-                  <label className={labelCls} style={{ color: '#374151' }}>Nom *</label>
+                  <label className={labelCls} style={{ color: '#2B2B2B' }}>Nom *</label>
                   <input required value={form.last_name} onChange={e => set('last_name', e.target.value)}
-                    className={inputCls} style={{ borderColor: '#e2e8f0' }} placeholder="Dupont" />
+                    className={inputCls} placeholder="Dupont" />
                 </div>
               </div>
               {!editingUser && (
                 <div>
-                  <label className={labelCls} style={{ color: '#374151' }}>Email *</label>
+                  <label className={labelCls} style={{ color: '#2B2B2B' }}>Email *</label>
                   <input required type="email" value={form.email} onChange={e => set('email', e.target.value)}
-                    className={inputCls} style={{ borderColor: '#e2e8f0' }} placeholder="jean@exemple.com" />
+                    className={inputCls} placeholder="jean@exemple.com" />
                 </div>
               )}
               <div>
-                <label className={labelCls} style={{ color: '#374151' }}>
+                <label className={labelCls} style={{ color: '#2B2B2B' }}>
                   Mot de passe {editingUser ? '(laisser vide = inchangé)' : '*'}
                 </label>
                 <input type="password" required={!editingUser} value={form.password}
                   onChange={e => set('password', e.target.value)}
-                  className={inputCls} style={{ borderColor: '#e2e8f0' }}
+                  className={inputCls}
                   placeholder={editingUser ? '••••••••' : 'Min. 8 caractères'} />
               </div>
               <div>
-                <label className={labelCls} style={{ color: '#374151' }}>Rôle *</label>
+                <label className={labelCls} style={{ color: '#2B2B2B' }}>Rôle *</label>
                 <select value={form.role} onChange={e => set('role', e.target.value as Role)}
                   disabled={editingUser?.id === me?.id}
-                  className={inputCls} style={{ borderColor: '#e2e8f0', backgroundColor: '#fff' }}>
+                  className={inputCls}>
                   {(Object.entries(ROLE_CONFIG) as [Role, typeof ROLE_CONFIG[Role]][]).map(([role, c]) => (
                     <option key={role} value={role}>{c.label} — {c.desc}</option>
                   ))}
                 </select>
                 {editingUser?.id === me?.id && (
-                  <p className="text-xs mt-1" style={{ color: '#9ca3af' }}>
+                  <p className="text-xs mt-1" style={{ color: '#6B6B6B' }}>
                     Vous ne pouvez pas modifier votre propre rôle
                   </p>
                 )}
               </div>
               <div className="flex justify-end gap-3 pt-2">
                 <button type="button" onClick={() => setShowForm(false)}
-                  className="px-4 py-2 text-sm font-medium rounded-lg border"
-                  style={{ borderColor: '#e2e8f0', color: '#6b7280' }}>
+                  className="btn-secondary">
                   Annuler
                 </button>
                 <button type="submit" disabled={loading}
-                  className="px-4 py-2 text-sm font-medium rounded-lg text-white disabled:opacity-50"
-                  style={{ backgroundColor: '#1a1a1a' }}>
+                  className="btn-primary">
                   {loading ? '…' : editingUser ? 'Mettre à jour' : 'Créer'}
                 </button>
               </div>

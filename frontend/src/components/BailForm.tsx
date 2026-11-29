@@ -235,8 +235,8 @@ export default function BailForm({ onSubmit, onCancel, initialData, isEdit = fal
 
   if (lotList.length === 0) {
     return (
-      <div className="bg-yellow-50 border border-yellow-200 rounded-lg p-4">
-        <h4 className="text-sm font-medium text-yellow-900 mb-2">⚠️ Aucun lot disponible</h4>
+      <div className="bg-warning-bg border border-warning/30 rounded p-4">
+        <h4 className="text-sm font-medium text-yellow-900 mb-2">Aucun lot disponible</h4>
         <p className="text-sm text-yellow-700">Tous les lots sont déjà loués ou aucun lot n'existe. Créez d'abord des lots.</p>
         <button onClick={onCancel} className="mt-3 text-sm text-yellow-900 underline">Retour</button>
       </div>
@@ -245,8 +245,8 @@ export default function BailForm({ onSubmit, onCancel, initialData, isEdit = fal
 
   if (locataireList.length === 0) {
     return (
-      <div className="bg-yellow-50 border border-yellow-200 rounded-lg p-4">
-        <h4 className="text-sm font-medium text-yellow-900 mb-2">⚠️ Aucun locataire disponible</h4>
+      <div className="bg-warning-bg border border-warning/30 rounded p-4">
+        <h4 className="text-sm font-medium text-yellow-900 mb-2">Aucun locataire disponible</h4>
         <p className="text-sm text-yellow-700">Créez d'abord au moins un locataire.</p>
         <button onClick={onCancel} className="mt-3 text-sm text-yellow-900 underline">Retour</button>
       </div>
@@ -257,12 +257,12 @@ export default function BailForm({ onSubmit, onCancel, initialData, isEdit = fal
     <form onSubmit={handleSubmit} className="space-y-6">
       {/* Informations de base */}
       <div>
-        <h4 className="text-md font-medium text-gray-900 mb-4">Informations générales</h4>
+        <h4 className="section-title mb-4">Informations générales</h4>
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
 
           {/* TYPE DE BAIL */}
           <div className="md:col-span-3">
-            <label className="block text-sm font-medium text-gray-700">Type de bail <span className="text-red-500">*</span></label>
+            <label className="block text-sm font-medium text-gray-700">Type de bail <span className="text-red-700">*</span></label>
             <div className="mt-1 flex flex-wrap gap-2">
               {[
                 { value: 'commercial',      label: 'Commercial',       desc: 'Bail commercial 3-6-9' },
@@ -272,11 +272,11 @@ export default function BailForm({ onSubmit, onCancel, initialData, isEdit = fal
               ].map(opt => (
                 <label
                   key={opt.value}
-                  className="flex items-center gap-2 px-3 py-2 border rounded-lg cursor-pointer transition-colors text-sm"
+                  className="flex items-center gap-2 px-3 py-2 border rounded-sm cursor-pointer transition-colors text-sm"
                   style={{
-                    borderColor: formData.type_bail === opt.value ? '#af9500' : '#d1d5db',
-                    backgroundColor: formData.type_bail === opt.value ? '#F5F0DC' : 'white',
-                    color: formData.type_bail === opt.value ? '#78621e' : '#374151',
+                    borderColor: formData.type_bail === opt.value ? '#AF9500' : '#CFCFCF',
+                    backgroundColor: formData.type_bail === opt.value ? '#FBF8EC' : 'white',
+                    color: formData.type_bail === opt.value ? '#000000' : '#2B2B2B',
                   }}
                 >
                   <input
@@ -285,23 +285,23 @@ export default function BailForm({ onSubmit, onCancel, initialData, isEdit = fal
                     onChange={handleChange} className="sr-only"
                   />
                   <span className="font-medium">{opt.label}</span>
-                  <span className="text-xs opacity-70">— {opt.desc}</span>
+                  <span className="text-xs opacity-70">{opt.desc}</span>
                 </label>
               ))}
             </div>
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-gray-700">Code Bail <span className="text-red-500">*</span></label>
+            <label className="block text-sm font-medium text-gray-700">Code Bail <span className="text-red-700">*</span></label>
             <input type="text" name="code" value={formData.code} onChange={handleChange} disabled={isEdit} required
-              className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none disabled:bg-gray-100"
+              className="mt-1 input-field disabled:bg-neutral-100"
               placeholder="BAIL-2024-001" />
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-gray-700">Lot <span className="text-red-500">*</span></label>
+            <label className="block text-sm font-medium text-gray-700">Lot <span className="text-red-700">*</span></label>
             <select name="lot_id" value={formData.lot_id} onChange={handleChange} disabled={isEdit} required
-              className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none disabled:bg-gray-100">
+              className="mt-1 input-field disabled:bg-neutral-100">
               {lotList.map((lot: any) => (
                 <option key={lot.id} value={lot.id}>{lot.immeuble_code} - {lot.code} ({lot.surface}m²)</option>
               ))}
@@ -309,9 +309,9 @@ export default function BailForm({ onSubmit, onCancel, initialData, isEdit = fal
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-gray-700">Locataire <span className="text-red-500">*</span></label>
+            <label className="block text-sm font-medium text-gray-700">Locataire <span className="text-red-700">*</span></label>
             <select name="locataire_id" value={formData.locataire_id} onChange={handleChange} disabled={isEdit} required
-              className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none disabled:bg-gray-100">
+              className="mt-1 input-field disabled:bg-neutral-100">
               {locataireList.map((loc: any) => (
                 <option key={loc.id} value={loc.id}>
                   {loc.code} - {loc.type === 'entreprise' ? loc.company_name : `${loc.first_name} ${loc.last_name}`}
@@ -321,36 +321,36 @@ export default function BailForm({ onSubmit, onCancel, initialData, isEdit = fal
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-gray-700">Date de début <span className="text-red-500">*</span></label>
+            <label className="block text-sm font-medium text-gray-700">Date de début <span className="text-red-700">*</span></label>
             <input type="date" name="start_date" value={formData.start_date} onChange={handleChange} required
-              className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none" />
+              className="mt-1 input-field" />
           </div>
 
           <div>
             <label className="block text-sm font-medium text-gray-700">Date de fin</label>
             <input type="date" name="end_date" value={formData.end_date} onChange={handleChange}
-              className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none" />
+              className="mt-1 input-field" />
           </div>
 
           <div>
             <label className="block text-sm font-medium text-gray-700">Préavis (mois)</label>
             <input type="number" name="notice_period_months" value={formData.notice_period_months} onChange={handleChange} min="0"
-              className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none" />
+              className="mt-1 input-field" />
           </div>
         </div>
       </div>
 
       {/* Conditions financières */}
       <div>
-        <h4 className="text-md font-medium text-gray-900 mb-4">Conditions financières</h4>
+        <h4 className="section-title mb-4">Conditions financières</h4>
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           {/* FRÉQUENCE EN PREMIER */}
           <div className="md:col-span-3">
             <label className="block text-sm font-medium text-gray-700">
-              Fréquence de quittancement <span className="text-red-500">*</span>
+              Fréquence de quittancement <span className="text-red-700">*</span>
             </label>
             <select name="quittancement_frequency" value={formData.quittancement_frequency} onChange={handleChange}
-              className="mt-1 block w-full md:w-64 px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none">
+              className="mt-1 input-field md:!w-64">
               <option value="mensuel">Mensuel</option>
               <option value="trimestriel">Trimestriel</option>
               <option value="annuel">Annuel</option>
@@ -360,10 +360,10 @@ export default function BailForm({ onSubmit, onCancel, initialData, isEdit = fal
           {/* LOYER avec label dynamique */}
           <div>
             <label className="block text-sm font-medium text-gray-700">
-              {getLoyerLabel()} <span className="text-red-500">*</span>
+              {getLoyerLabel()} <span className="text-red-700">*</span>
             </label>
             <input type="number" name="loyer_ht" value={formData.loyer_ht} onChange={handleChange} required step="0.01" min="0"
-              className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none"
+              className="mt-1 input-field"
               placeholder={formData.quittancement_frequency === 'mensuel' ? '1500.00' : formData.quittancement_frequency === 'trimestriel' ? '4500.00' : '18000.00'} />
           </div>
 
@@ -371,13 +371,13 @@ export default function BailForm({ onSubmit, onCancel, initialData, isEdit = fal
           <div>
             <label className="block text-sm font-medium text-gray-700">{getChargesLabel()}</label>
             <input type="number" name="charges_ht" value={formData.charges_ht} onChange={handleChange} step="0.01" min="0"
-              className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none"
+              className="mt-1 input-field"
               placeholder={formData.quittancement_frequency === 'mensuel' ? '150.00' : formData.quittancement_frequency === 'trimestriel' ? '450.00' : '1800.00'} />
           </div>
 
           <div className="flex items-center pt-6">
             <input type="checkbox" name="tva_applicable" checked={formData.tva_applicable} onChange={handleChange}
-              className="h-4 w-4 text-yellow-600 border-gray-300 rounded" />
+              className="h-4 w-4 border-gray-300 rounded-sm" />
             <label className="ml-2 text-sm text-gray-700">TVA applicable</label>
           </div>
 
@@ -386,7 +386,7 @@ export default function BailForm({ onSubmit, onCancel, initialData, isEdit = fal
               <div>
                 <label className="block text-sm font-medium text-gray-700">Taux TVA (%)</label>
                 <select name="tva_rate" value={formData.tva_rate} onChange={handleChange}
-                  className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none">
+                  className="mt-1 input-field">
                   <option value="20.00">20%</option>
                   <option value="10.00">10%</option>
                   <option value="5.50">5.5%</option>
@@ -395,7 +395,7 @@ export default function BailForm({ onSubmit, onCancel, initialData, isEdit = fal
 
               <div className="flex items-center pt-6">
                 <input type="checkbox" name="tva_on_charges" checked={formData.tva_on_charges} onChange={handleChange}
-                  className="h-4 w-4 text-yellow-600 border-gray-300 rounded" />
+                  className="h-4 w-4 border-gray-300 rounded-sm" />
                 <label className="ml-2 text-sm text-gray-700">TVA sur charges</label>
               </div>
             </>
@@ -404,23 +404,23 @@ export default function BailForm({ onSubmit, onCancel, initialData, isEdit = fal
           <div>
             <label className="block text-sm font-medium text-gray-700">Dépôt de garantie</label>
             <input type="number" name="depot_garantie" value={formData.depot_garantie} onChange={handleChange} step="0.01" min="0"
-              className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none" />
+              className="mt-1 input-field" />
           </div>
 
           {formData.depot_garantie && parseFloat(String(formData.depot_garantie)) > 0 && (
             <div>
               <label className="block text-sm font-medium text-gray-700">Date réception DG</label>
               <input type="date" name="depot_garantie_received_date" value={formData.depot_garantie_received_date} onChange={handleChange}
-                className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none" />
+                className="mt-1 input-field" />
             </div>
           )}
 
           {/* Solde de reprise */}
           <div className="md:col-span-3">
-            <div className="rounded-lg p-3 border" style={{ backgroundColor: '#fafaf7', borderColor: '#e5e1d5' }}>
+            <div className="rounded p-3 border" style={{ backgroundColor: '#F8F5EC', borderColor: '#E5E5E5' }}>
               <label className="block text-sm font-medium text-gray-700 mb-3">
                 Reprise de portefeuille
-                <span className="ml-2 text-xs font-normal" style={{ color: '#9ca3af' }}>
+                <span className="ml-2 text-xs font-normal" style={{ color: '#6B6B6B' }}>
                   (optionnel — remplir uniquement si ce bail existait avant votre reprise)
                 </span>
               </label>
@@ -428,22 +428,22 @@ export default function BailForm({ onSubmit, onCancel, initialData, isEdit = fal
                 <div>
                   <label className="block text-xs font-medium text-gray-600 mb-1">Solde impayé historique (€)</label>
                   <input type="number" name="solde_reprise" value={formData.solde_reprise} onChange={handleChange} step="0.01" min="0"
-                    className="block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none text-sm"
-                    placeholder="0.00" />
-                  <p className="text-xs mt-1" style={{ color: '#9ca3af' }}>Arriéré avant l'entrée dans le système</p>
+                    className="input-field"
+                    placeholder="0,00" />
+                  <p className="text-xs mt-1" style={{ color: '#6B6B6B' }}>Arriéré avant l'entrée dans le système</p>
                 </div>
                 <div>
                   <label className="block text-xs font-medium text-gray-600 mb-1">Date de reprise du dossier</label>
                   <input type="date" name="solde_reprise_date" value={formData.solde_reprise_date} onChange={handleChange}
-                    className="block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none text-sm" />
-                  <p className="text-xs mt-1" style={{ color: '#9ca3af' }}>Le rattrapage d'indexation partira de cette date</p>
+                    className="input-field" />
+                  <p className="text-xs mt-1" style={{ color: '#6B6B6B' }}>Le rattrapage d'indexation partira de cette date</p>
                 </div>
                 <div>
                   <label className="block text-xs font-medium text-gray-600 mb-1">Loyer HT en vigueur à la reprise (€)</label>
                   <input type="number" name="loyer_reprise" value={formData.loyer_reprise} onChange={handleChange} step="0.01" min="0"
-                    className="block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none text-sm"
+                    className="input-field"
                     placeholder="Ex: 2 500.00" />
-                  <p className="text-xs mt-1" style={{ color: '#9ca3af' }}>Si déjà indexé avant la reprise, sinon laisser vide</p>
+                  <p className="text-xs mt-1" style={{ color: '#6B6B6B' }}>Si déjà indexé avant la reprise, sinon laisser vide</p>
                 </div>
               </div>
             </div>
@@ -455,8 +455,8 @@ export default function BailForm({ onSubmit, onCancel, initialData, isEdit = fal
       <div>
         <div className="flex items-center mb-4">
           <input type="checkbox" name="indexation_applicable" checked={formData.indexation_applicable} onChange={handleChange}
-            className="h-4 w-4 text-yellow-600 border-gray-300 rounded" />
-          <label className="ml-2 text-md font-medium text-gray-900">Indexation applicable</label>
+            className="h-4 w-4 border-gray-300 rounded-sm" />
+          <label className="ml-2 section-title">Indexation applicable</label>
         </div>
 
         {formData.indexation_applicable && (
@@ -464,7 +464,7 @@ export default function BailForm({ onSubmit, onCancel, initialData, isEdit = fal
             <div>
               <label className="block text-sm font-medium text-gray-700">Indice</label>
               <select name="indice_id" value={formData.indice_id} onChange={handleChange}
-                className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none">
+                className="mt-1 input-field">
                 {INDICES.map(ind => (
                   <option key={ind.id} value={ind.id}>{ind.code} - {ind.name}</option>
                 ))}
@@ -474,28 +474,28 @@ export default function BailForm({ onSubmit, onCancel, initialData, isEdit = fal
             <div>
               <label className="block text-sm font-medium text-gray-700">Valeur de base</label>
               <input type="number" name="indice_base_value" value={formData.indice_base_value} onChange={handleChange} step="0.01"
-                className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none"
-                placeholder="130.52" />
+                className="mt-1 input-field"
+                placeholder="130,52" />
             </div>
 
             <div>
               <label className="block text-sm font-medium text-gray-700">
                 Année base
                 {formData.start_date && (
-                  <span className="ml-1 text-xs font-normal" style={{ color: '#9ca3af' }}>
+                  <span className="ml-1 text-xs font-normal" style={{ color: '#6B6B6B' }}>
                     (max {startYear})
                   </span>
                 )}
               </label>
               <input type="number" name="indice_base_year" value={formData.indice_base_year} onChange={handleChange}
                 min="2000" max={startYear}
-                className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none" />
+                className="mt-1 input-field" />
             </div>
 
             <div>
               <label className="block text-sm font-medium text-gray-700">Trimestre base</label>
               <select name="indice_base_quarter" value={formData.indice_base_quarter} onChange={handleChange}
-                className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none">
+                className="mt-1 input-field">
                 <option value="1">T1</option>
                 <option value="2">T2</option>
                 <option value="3">T3</option>
@@ -506,7 +506,7 @@ export default function BailForm({ onSubmit, onCancel, initialData, isEdit = fal
             <div>
               <label className="block text-sm font-medium text-gray-700">Fréquence révision</label>
               <select name="indexation_frequency" value={formData.indexation_frequency} onChange={handleChange}
-                className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none">
+                className="mt-1 input-field">
                 <option value="annuelle">Annuelle</option>
                 <option value="triennale">Triennale (3 ans)</option>
               </select>
@@ -515,13 +515,13 @@ export default function BailForm({ onSubmit, onCancel, initialData, isEdit = fal
             <div>
               <label className="block text-sm font-medium text-gray-700">Mois indexation</label>
               <input type="number" name="indexation_date_month" value={formData.indexation_date_month} onChange={handleChange} min="1" max="12"
-                className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none" />
+                className="mt-1 input-field" />
             </div>
 
             <div>
               <label className="block text-sm font-medium text-gray-700">Jour indexation</label>
               <input type="number" name="indexation_date_day" value={formData.indexation_date_day} onChange={handleChange} min="1" max="31"
-                className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none" />
+                className="mt-1 input-field" />
             </div>
           </div>
         )}
@@ -529,18 +529,18 @@ export default function BailForm({ onSubmit, onCancel, initialData, isEdit = fal
 
       {/* Franchise */}
       <div>
-        <h4 className="text-md font-medium text-gray-900 mb-4">Franchise de loyer (optionnel)</h4>
+        <h4 className="section-title mb-4">Franchise de loyer (optionnel)</h4>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div>
             <label className="block text-sm font-medium text-gray-700">Date début franchise</label>
             <input type="date" name="franchise_start_date" value={formData.franchise_start_date} onChange={handleChange}
-              className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none" />
+              className="mt-1 input-field" />
           </div>
 
           <div>
             <label className="block text-sm font-medium text-gray-700">Date fin franchise</label>
             <input type="date" name="franchise_end_date" value={formData.franchise_end_date} onChange={handleChange}
-              className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none" />
+              className="mt-1 input-field" />
           </div>
         </div>
       </div>
@@ -549,16 +549,16 @@ export default function BailForm({ onSubmit, onCancel, initialData, isEdit = fal
       <div>
         <label className="block text-sm font-medium text-gray-700">Notes</label>
         <textarea name="notes" value={formData.notes} onChange={handleChange} rows={3}
-          className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none" />
+          className="mt-1 input-field" />
       </div>
 
       <div className="flex justify-end space-x-3 pt-4 border-t">
         <button type="button" onClick={onCancel}
-          className="px-4 py-2 border border-gray-300 rounded-md text-sm font-medium text-gray-700 hover:bg-gray-50">
+          className="btn-secondary">
           Annuler
         </button>
         <button type="submit" disabled={loading}
-          className="px-4 py-2 border border-transparent rounded-md shadow-sm text-sm font-medium text-white bg-stone-800 hover:bg-stone-700 focus:outline-none disabled:opacity-50">
+          className="btn-primary">
           {loading ? 'Enregistrement...' : (isEdit ? 'Modifier' : 'Créer')}
         </button>
       </div>

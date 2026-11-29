@@ -14,19 +14,24 @@ import BailForm from '../components/BailForm'
 import BailList from '../components/BailList'
 import ImportBaux from '../components/ImportBaux'
 import SortieLocataireModal from '../components/SortieLocataireModal'
+import EtatLocatifTableau from '../components/EtatLocatifTableau'
+import { useRole } from '../hooks/useRole'
+import { PageHeader, KpiTile, Spinner } from '../components/ui'
+import { Landmark, Building2, KeyRound, User, FileText, Calendar, FileSpreadsheet, Download, X, Plus, AlertTriangle, ClipboardList, type LucideIcon } from 'lucide-react'
 
-type TabType = 'sci' | 'immeubles' | 'lots' | 'locataires' | 'baux'
+type TabType = 'etat' | 'sci' | 'immeubles' | 'lots' | 'locataires' | 'baux'
 
-const tabs: { key: TabType; label: string; emoji: string }[] = [
-  { key: 'sci', label: 'SCI', emoji: '🏛️' },
-  { key: 'immeubles', label: 'Immeubles', emoji: '🏢' },
-  { key: 'lots', label: 'Lots', emoji: '🔑' },
-  { key: 'locataires', label: 'Locataires', emoji: '👤' },
-  { key: 'baux', label: 'Baux', emoji: '📋' },
+const tabs: { key: TabType; label: string; icon: LucideIcon }[] = [
+  { key: 'etat', label: 'État locatif', icon: ClipboardList },
+  { key: 'sci', label: 'SCI', icon: Landmark },
+  { key: 'immeubles', label: 'Immeubles', icon: Building2 },
+  { key: 'lots', label: 'Lots', icon: KeyRound },
+  { key: 'locataires', label: 'Locataires', icon: User },
+  { key: 'baux', label: 'Baux', icon: FileText },
 ]
 
 export default function EtatLocatif() {
-  const [activeTab, setActiveTab] = useState<TabType>('sci')
+  const [activeTab, setActiveTab] = useState<TabType>('etat')
   const [showForm, setShowForm] = useState(false)
   const [editingItem, setEditingItem] = useState<any>(null)
   const [editingBailId, setEditingBailId] = useState<number | null>(null)
@@ -36,6 +41,7 @@ export default function EtatLocatif() {
   const [showImport, setShowImport] = useState(false)
   const queryClient = useQueryClient()
   const { selectedSciId } = useSci()
+  const { canEdit } = useRole()
   const sciFilter = selectedSciId ? { sci_id: selectedSciId } : undefined
 
   // Fetch données fraîches du bail à modifier (évite les données périmées du cache liste)
@@ -108,6 +114,7 @@ export default function EtatLocatif() {
     else if (activeTab === 'lots') editingItem ? await updateLot.mutateAsync({ id: editingItem.id, data }) : await createLot.mutateAsync(data)
     else if (activeTab === 'locataires') editingItem ? await updateLocataire.mutateAsync({ id: editingItem.id, data }) : await createLocataire.mutateAsync(data)
     else editingItem ? await updateBail.mutateAsync({ id: editingItem.id, data }) : await createBail.mutateAsync(data)
+    queryClient.invalidateQueries({ queryKey: ['etat-locatif'] })
   }
 
   const handleEdit = (item: any) => {
@@ -125,40 +132,49 @@ export default function EtatLocatif() {
   }
   const handleTabChange = (tab: TabType) => { setActiveTab(tab); setShowForm(false); setEditingItem(null); setEditingBailId(null) }
 
-  const isLoading = activeTab === 'sci' ? loadingSCI : activeTab === 'immeubles' ? loadingImmeubles : activeTab === 'lots' ? loadingLots : activeTab === 'locataires' ? loadingLocataires : loadingBaux
+  // Depuis l'état locatif : ouvre le bail (ou le lot vacant) dans son formulaire existant.
+  // Sans droit d'édition, on bascule simplement sur l'onglet concerné.
+  const openBailFromEtat = (bailId: number) => {
+    setActiveTab('baux')
+    if (!canEdit) { setShowForm(false); setEditingItem(null); setEditingBailId(null); return }
+    setEditingItem({ id: bailId })
+    setEditingBailId(bailId)
+    setShowForm(true)
+    window.scrollTo({ top: 0, behavior: 'smooth' })
+  }
+  const openLotFromEtat = (lotId: number) => {
+    const lot = lotList.find((l: any) => l.id === lotId)
+    setActiveTab('lots')
+    setEditingBailId(null)
+    if (!canEdit || !lot) { setShowForm(false); setEditingItem(null); return }
+    setEditingItem(lot)
+    setShowForm(true)
+    window.scrollTo({ top: 0, behavior: 'smooth' })
+  }
+
+  const isLoading = activeTab === 'etat' ? false : activeTab === 'sci' ? loadingSCI : activeTab === 'immeubles' ? loadingImmeubles : activeTab === 'lots' ? loadingLots : activeTab === 'locataires' ? loadingLocataires : loadingBaux
   const bailsActifs = bailList.filter((b: any) => b.status === 'actif').length
 
-  const addLabel = activeTab === 'sci' ? '+ Nouvelle SCI' : activeTab === 'immeubles' ? '+ Nouvel Immeuble' : activeTab === 'lots' ? '+ Nouveau Lot' : activeTab === 'locataires' ? '+ Nouveau Locataire' : '+ Nouveau Bail'
+  const addLabel = activeTab === 'sci' ? 'Nouvelle SCI' : activeTab === 'immeubles' ? 'Nouvel immeuble' : activeTab === 'lots' ? 'Nouveau lot' : activeTab === 'locataires' ? 'Nouveau locataire' : 'Nouveau bail'
 
   const formTitle = editingItem
     ? (activeTab === 'sci' ? 'Modifier la SCI' : activeTab === 'immeubles' ? "Modifier l'immeuble" : activeTab === 'lots' ? 'Modifier le lot' : activeTab === 'locataires' ? 'Modifier le locataire' : 'Modifier le bail')
     : (activeTab === 'sci' ? 'Créer une nouvelle SCI' : activeTab === 'immeubles' ? 'Créer un nouvel immeuble' : activeTab === 'lots' ? 'Créer un nouveau lot' : activeTab === 'locataires' ? 'Créer un nouveau locataire' : 'Créer un nouveau bail')
 
-  const statCards = [
-    { label: 'SCI', value: sciList.length, emoji: '🏛️' },
-    { label: 'Immeubles', value: immeubleList.length, emoji: '🏢' },
-    { label: 'Lots', value: lotList.length, emoji: '🔑' },
-    { label: 'Locataires', value: locataireList.length, emoji: '👤' },
-    { label: 'Baux actifs', value: bailsActifs, emoji: '📋' },
-  ]
-
-  const CARD_THEMES = [
-    { card: 'metric-card-1', value: 'metric-value-1', icon: 'metric-icon-1' },
-    { card: 'metric-card-2', value: 'metric-value-2', icon: 'metric-icon-2' },
-    { card: 'metric-card-4', value: 'metric-value-4', icon: 'metric-icon-4' },
-    { card: 'metric-card-1', value: 'metric-value-1', icon: 'metric-icon-1' },
-    { card: 'metric-card-2', value: 'metric-value-2', icon: 'metric-icon-2' },
+  const statCards: { label: string; value: number; icon: LucideIcon }[] = [
+    { label: 'SCI', value: sciList.length, icon: Landmark },
+    { label: 'Immeubles', value: immeubleList.length, icon: Building2 },
+    { label: 'Lots', value: lotList.length, icon: KeyRound },
+    { label: 'Locataires', value: locataireList.length, icon: User },
+    { label: 'Baux actifs', value: bailsActifs, icon: FileText },
   ]
 
   if (isLoading) {
     return (
       <div className="flex items-center justify-center py-24">
         <div className="flex flex-col items-center gap-3">
-          <svg className="animate-spin h-8 w-8" viewBox="0 0 24 24" fill="none" style={{ color: '#978A47' }}>
-            <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-            <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8z" />
-          </svg>
-          <p className="text-sm" style={{ color: '#6b7280' }}>Chargement...</p>
+          <Spinner size={28} />
+          <p className="text-sm" style={{ color: '#6B6B6B' }}>Chargement...</p>
         </div>
       </div>
     )
@@ -166,92 +182,81 @@ export default function EtatLocatif() {
 
   return (
     <div>
-      {/* En-tête */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:justify-between sm:items-center mb-5">
-        <div>
-          <h2 className="text-xl font-bold" style={{ color: '#1a1a1a' }}>État Locatif</h2>
-          <p className="text-xs mt-0.5" style={{ color: '#9ca3af' }}>Gestion de vos SCI, immeubles, lots, locataires et baux</p>
-        </div>
-        <div className="flex items-center gap-2 flex-wrap">
+      <PageHeader
+        title="État locatif"
+        subtitle={activeTab === 'etat' ? 'Situation locative lot par lot, à la date choisie' : 'Gestion de vos SCI, immeubles, lots, locataires et baux'}
+        actions={<>
           {/* Export Excel */}
-          <div className="flex items-center gap-2 bg-white border rounded-lg px-3 py-1.5" style={{ borderColor: '#e5e1d5' }}>
-            <span className="text-xs" style={{ color: '#9ca3af' }}>📅</span>
+          <div className="flex items-center gap-2 bg-white border border-neutral-300 rounded-sm px-2.5 py-1">
+            <Calendar size={16} strokeWidth={1.5} className="text-neutral-700" aria-hidden />
             <input
               type="date"
+              lang="fr"
               value={exportDate}
               onChange={e => setExportDate(e.target.value)}
-              className="text-sm border-0 outline-none bg-transparent"
-              style={{ color: '#1a1a1a', width: '120px' }}
+              className="text-sm border-0 outline-none bg-transparent text-neutral-900"
+              style={{ width: '130px' }}
             />
             <button
               onClick={handleExport}
               disabled={exporting}
-              className="btn-secondary text-xs px-2.5 py-1"
-              style={{ opacity: exporting ? 0.6 : 1 }}
+              className="btn-ghost text-xs"
             >
-              {exporting ? '⏳ Export...' : '📊 Excel'}
+              <FileSpreadsheet size={16} strokeWidth={1.5} aria-hidden />
+              {exporting ? 'Export…' : 'Excel'}
             </button>
           </div>
+          {activeTab !== 'etat' && (
           <button
             onClick={() => { if (showForm) { handleCancel() } else { setShowForm(true) } }}
-            className="btn-primary text-sm"
+            className={showForm ? 'btn-secondary' : 'btn-primary'}
           >
-            {showForm ? '✕ Annuler' : addLabel}
+            {showForm ? <><X size={16} strokeWidth={1.5} aria-hidden /> Annuler</> : <><Plus size={16} strokeWidth={1.5} aria-hidden /> {addLabel}</>}
           </button>
-        </div>
-      </div>
+          )}
+        </>}
+      />
 
-      {/* Stat cards */}
-      <div className="grid grid-cols-2 md:grid-cols-5 gap-3 mb-5">
-        {statCards.map((s, idx) => {
-          const t = CARD_THEMES[idx]
-          return (
-            <div
-              key={s.label}
-              className={`rounded-xl p-3.5 border flex items-center gap-3 cursor-pointer transition-all duration-150 hover:opacity-90 ${t.card}`}
-              onClick={() => handleTabChange(s.label.toLowerCase().replace('baux actifs', 'baux').replace('é', 'e') as TabType)}
-            >
-              <div className={`rounded-lg flex items-center justify-center text-sm flex-shrink-0 ${t.icon}`}
-                style={{ width: '34px', height: '34px' }}>
-                {s.emoji}
-              </div>
-              <div>
-                <div className={`text-lg font-bold ${t.value}`}>{s.value}</div>
-                <div className="text-xs" style={{ color: '#9ca3af' }}>{s.label}</div>
-              </div>
-            </div>
-          )
-        })}
+      {/* Indicateurs (onglets de gestion) */}
+      {activeTab !== 'etat' && (
+      <div className="grid grid-cols-2 md:grid-cols-5 gap-3 mb-6">
+        {statCards.map((s) => (
+          <button
+            key={s.label}
+            type="button"
+            className="text-left font-sans hover:opacity-90 transition-opacity"
+            onClick={() => handleTabChange(s.label.toLowerCase().replace('baux actifs', 'baux').replace('é', 'e') as TabType)}
+          >
+            <KpiTile label={s.label} value={s.value} icon={s.icon} />
+          </button>
+        ))}
       </div>
+      )}
 
       {/* Onglets */}
-      <div className="border-b mb-4 overflow-x-auto" style={{ borderColor: '#e5e1d5' }}>
+      <div className="border-b mb-4 overflow-x-auto" style={{ borderColor: '#E5E5E5' }}>
         <nav className="flex gap-0 min-w-max">
           {tabs.map((tab) => {
-            const count = tab.key === 'sci' ? sciList.length : tab.key === 'immeubles' ? immeubleList.length : tab.key === 'lots' ? lotList.length : tab.key === 'locataires' ? locataireList.length : bailList.length
+            const count = tab.key === 'etat' ? null : tab.key === 'sci' ? sciList.length : tab.key === 'immeubles' ? immeubleList.length : tab.key === 'lots' ? lotList.length : tab.key === 'locataires' ? locataireList.length : bailList.length
             const isActive = activeTab === tab.key
             return (
               <button
                 key={tab.key}
                 onClick={() => handleTabChange(tab.key)}
-                className="flex items-center gap-1 sm:gap-1.5 px-3 sm:px-4 py-2 sm:py-3 text-xs sm:text-sm font-medium border-b-2 transition-all duration-150 whitespace-nowrap"
-                style={{
-                  borderColor: isActive ? '#978A47' : 'transparent',
-                  color: isActive ? '#978A47' : '#64748b',
-                }}
+                className={`flex items-center gap-1.5 px-3 sm:px-4 py-2.5 whitespace-nowrap transition-colors ${isActive ? 'tab-active' : 'tab-inactive'}`}
               >
-                <span style={{ fontSize: '12px' }}>{tab.emoji}</span>
+                <tab.icon size={16} strokeWidth={1.5} className={isActive ? 'text-akili-gold' : 'text-neutral-700'} aria-hidden />
                 {tab.label}
-                <span
-                  className="text-xs px-1 sm:px-1.5 py-0.5 rounded-full font-medium"
+                {count !== null && <span
+                  className="px-1.5 py-0.5 rounded-sm font-medium tabular-nums font-sans"
                   style={{
-                    backgroundColor: isActive ? '#F5F0DC' : '#f1f5f9',
-                    color: isActive ? '#978A47' : '#94a3b8',
+                    backgroundColor: isActive ? '#111111' : '#F2F2F2',
+                    color: isActive ? '#FFFFFF' : '#6B6B6B',
                     fontSize: '10px',
                   }}
                 >
                   {count}
-                </span>
+                </span>}
               </button>
             )
           })}
@@ -262,13 +267,9 @@ export default function EtatLocatif() {
       {showForm && (
         <div className="card p-5 mb-4">
           <div className="flex items-center justify-between mb-4">
-            <h3 className="text-sm font-semibold" style={{ color: '#1a1a1a' }}>{formTitle}</h3>
-            <button
-              onClick={handleCancel}
-              className="text-sm px-3 py-1.5 rounded-md transition-colors"
-              style={{ color: '#6b7280', backgroundColor: '#f3f4f6' }}
-            >
-              ✕
+            <h3 className="section-title">{formTitle}</h3>
+            <button onClick={handleCancel} className="btn-ghost" aria-label="Fermer">
+              <X size={16} strokeWidth={1.5} />
             </button>
           </div>
           {activeTab === 'sci' ? <SCIForm onSubmit={handleSubmit} onCancel={handleCancel} initialData={editingItem} isEdit={!!editingItem} />
@@ -276,8 +277,8 @@ export default function EtatLocatif() {
             : activeTab === 'lots' ? <LotForm onSubmit={handleSubmit} onCancel={handleCancel} initialData={editingItem} isEdit={!!editingItem} />
             : activeTab === 'locataires' ? <LocataireForm onSubmit={handleSubmit} onCancel={handleCancel} initialData={editingItem} isEdit={!!editingItem} />
             : loadingBailEdit
-              ? <div className="flex items-center gap-2 py-4 text-sm" style={{ color: '#9ca3af' }}>
-                  <svg className="animate-spin h-4 w-4" viewBox="0 0 24 24" fill="none"><circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"/><path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8z"/></svg>
+              ? <div className="flex items-center gap-2 py-4 text-sm" style={{ color: '#6B6B6B' }}>
+                  <Spinner size={16} />
                   Chargement du bail…
                 </div>
               : <BailForm
@@ -290,22 +291,32 @@ export default function EtatLocatif() {
         </div>
       )}
 
+      {/* État locatif (onglet par défaut) */}
+      {activeTab === 'etat' && (
+        <EtatLocatifTableau
+          date={exportDate}
+          onOpenBail={openBailFromEtat}
+          onOpenLot={openLotFromEtat}
+          onGoLots={() => handleTabChange('lots')}
+        />
+      )}
+
       {/* Liste */}
+      {activeTab !== 'etat' && (
       <div className="card">
-        <div className="px-5 py-3.5 border-b flex items-center justify-between" style={{ borderColor: '#e5e1d5' }}>
-          <h3 className="text-sm font-semibold" style={{ color: '#1a1a1a' }}>
+        <div className="px-5 py-3.5 border-b flex items-center justify-between" style={{ borderColor: '#E5E5E5' }}>
+          <h3 className="section-title text-sm">
             {activeTab === 'sci' ? 'Liste des SCI' : activeTab === 'immeubles' ? 'Liste des immeubles' : activeTab === 'lots' ? 'Liste des lots' : activeTab === 'locataires' ? 'Liste des locataires' : 'Liste des baux'}
           </h3>
           {activeTab === 'baux' && (
             <div className="flex items-center gap-3">
-              <span className="text-xs" style={{ color: '#9ca3af' }}>
+              <span className="text-xs" style={{ color: '#6B6B6B' }}>
                 {bailsActifs} actif{bailsActifs > 1 ? 's' : ''} · {bailList.length} total
               </span>
               <button
                 onClick={() => setShowImport(true)}
-                className="px-3 py-1.5 text-xs font-semibold rounded-lg border transition-colors"
-                style={{ borderColor: '#978A47', color: '#978A47' }}>
-                📥 Import Excel
+                className="btn-secondary text-xs px-3 py-1.5">
+                <Download size={16} strokeWidth={1.5} aria-hidden /> Import Excel
               </button>
             </div>
           )}
@@ -318,6 +329,7 @@ export default function EtatLocatif() {
             : <BailList bailList={bailList} onEdit={handleEdit} onDelete={handleDelete} onRefresh={refetchBaux} onSortie={(bailId) => setSortieModal(bailId)} />}
         </div>
       </div>
+      )}
 
       {/* Modal sortie locataire */}
       {sortieModal !== null && (
@@ -342,11 +354,11 @@ export default function EtatLocatif() {
 
       {/* Message prérequis */}
       {activeTab === 'baux' && (lotList.length === 0 || locataireList.length === 0) && (
-        <div className="mt-4 p-4 rounded-xl flex items-start gap-3" style={{ backgroundColor: '#fef3c7', border: '1px solid #fde68a' }}>
-          <span style={{ fontSize: '16px' }}>⚠️</span>
+        <div className="mt-4 p-4 rounded flex items-start gap-3" style={{ backgroundColor: '#FBEBD6' }}>
+          <AlertTriangle size={16} strokeWidth={1.5} className="mt-0.5 flex-shrink-0" style={{ color: '#B26A00' }} aria-hidden />
           <div>
-            <p className="text-sm font-medium" style={{ color: '#92400e' }}>Prérequis manquants</p>
-            <p className="text-sm mt-0.5" style={{ color: '#b45309' }}>
+            <p className="text-sm font-medium" style={{ color: '#B26A00' }}>Prérequis manquants</p>
+            <p className="text-sm mt-0.5" style={{ color: '#B26A00' }}>
               Vous devez d'abord créer au moins un lot et un locataire avant de pouvoir créer des baux.
             </p>
           </div>

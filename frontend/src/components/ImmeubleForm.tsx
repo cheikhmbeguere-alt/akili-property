@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { sciAPI } from '../services/api'
 import toast from 'react-hot-toast'
+import { Plus, X } from 'lucide-react'
 
 interface ImmeubleFormProps {
   onSubmit: (data: any) => Promise<void>
@@ -140,11 +141,11 @@ export default function ImmeubleForm({ onSubmit, onCancel, initialData, isEdit =
     <form onSubmit={handleSubmit} className="space-y-6">
       {/* Informations de base */}
       <div>
-        <h4 className="text-md font-medium text-gray-900 mb-4">Informations générales</h4>
+        <h4 className="section-title mb-4">Informations générales</h4>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div>
             <label className="block text-sm font-medium text-gray-700">
-              Code Immeuble <span className="text-red-500">*</span>
+              Code Immeuble <span className="text-red-700">*</span>
             </label>
             <input
               type="text"
@@ -153,14 +154,14 @@ export default function ImmeubleForm({ onSubmit, onCancel, initialData, isEdit =
               onChange={handleChange}
               disabled={isEdit}
               required
-              className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none disabled:bg-gray-100"
+              className="mt-1 input-field disabled:bg-neutral-100"
               placeholder="Ex: IMM01"
             />
           </div>
 
           <div>
             <label className="block text-sm font-medium text-gray-700">
-              Nom <span className="text-red-500">*</span>
+              Nom <span className="text-red-700">*</span>
             </label>
             <input
               type="text"
@@ -168,14 +169,14 @@ export default function ImmeubleForm({ onSubmit, onCancel, initialData, isEdit =
               value={formData.name}
               onChange={handleChange}
               required
-              className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none"
+              className="mt-1 input-field"
               placeholder="Ex: Immeuble du Centre"
             />
           </div>
 
           <div className="md:col-span-2">
             <label className="block text-sm font-medium text-gray-700">
-              Adresse <span className="text-red-500">*</span>
+              Adresse <span className="text-red-700">*</span>
             </label>
             <textarea
               name="address"
@@ -183,7 +184,7 @@ export default function ImmeubleForm({ onSubmit, onCancel, initialData, isEdit =
               onChange={handleChange}
               required
               rows={2}
-              className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none"
+              className="mt-1 input-field"
               placeholder="Adresse complète"
             />
           </div>
@@ -197,7 +198,7 @@ export default function ImmeubleForm({ onSubmit, onCancel, initialData, isEdit =
               name="city"
               value={formData.city}
               onChange={handleChange}
-              className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none"
+              className="mt-1 input-field"
             />
           </div>
 
@@ -211,7 +212,7 @@ export default function ImmeubleForm({ onSubmit, onCancel, initialData, isEdit =
               value={formData.postal_code}
               onChange={handleChange}
               maxLength={5}
-              className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none"
+              className="mt-1 input-field"
             />
           </div>
 
@@ -225,7 +226,7 @@ export default function ImmeubleForm({ onSubmit, onCancel, initialData, isEdit =
               value={formData.total_surface}
               onChange={handleChange}
               step="0.01"
-              className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none"
+              className="mt-1 input-field"
             />
           </div>
 
@@ -240,7 +241,7 @@ export default function ImmeubleForm({ onSubmit, onCancel, initialData, isEdit =
               onChange={handleChange}
               min="1800"
               max="2100"
-              className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none"
+              className="mt-1 input-field"
             />
           </div>
         </div>
@@ -249,32 +250,32 @@ export default function ImmeubleForm({ onSubmit, onCancel, initialData, isEdit =
       {/* Liens avec les SCI */}
       <div>
         <div className="flex justify-between items-center mb-4">
-          <h4 className="text-md font-medium text-gray-900">
-            SCI propriétaires <span className="text-red-500">*</span>
+          <h4 className="section-title">
+            SCI propriétaires <span className="text-red-700">*</span>
           </h4>
           <button
             type="button"
             onClick={addSCILink}
-            className="text-sm text-yellow-700 hover:text-yellow-900"
+            className="btn-ghost"
           >
-            + Ajouter une SCI
+            <Plus size={16} strokeWidth={1.5} aria-hidden /> Ajouter une SCI
           </button>
         </div>
 
         {sciLinks.length === 0 ? (
-          <div className="text-center py-4 bg-gray-50 rounded-md border border-dashed border-gray-300">
+          <div className="text-center py-4 rounded-sm border border-dashed border-gray-300">
             <p className="text-sm text-gray-500">Aucune SCI liée. Cliquez sur "Ajouter une SCI"</p>
           </div>
         ) : (
           <div className="space-y-3">
             {sciLinks.map((link, index) => (
-              <div key={index} className="flex gap-3 items-start p-3 bg-gray-50 rounded-md">
+              <div key={index} className="flex gap-3 items-start p-3 bg-neutral-50 rounded-sm">
                 <div className="flex-1">
                   <label className="block text-xs font-medium text-gray-700 mb-1">SCI</label>
                   <select
                     value={link.sci_id}
                     onChange={(e) => updateSCILink(index, 'sci_id', e.target.value)}
-                    className="block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none text-sm"
+                    className="input-field"
                   >
                     {sciList.map((sci: any) => (
                       <option key={sci.id} value={sci.id}>
@@ -293,8 +294,8 @@ export default function ImmeubleForm({ onSubmit, onCancel, initialData, isEdit =
                     step="0.01"
                     min="0"
                     max="100"
-                    placeholder="50.00"
-                    className="block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none text-sm"
+                    placeholder="50,00"
+                    className="input-field"
                   />
                 </div>
 
@@ -305,16 +306,17 @@ export default function ImmeubleForm({ onSubmit, onCancel, initialData, isEdit =
                     value={link.tantiemes}
                     onChange={(e) => updateSCILink(index, 'tantiemes', e.target.value)}
                     placeholder="1000"
-                    className="block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none text-sm"
+                    className="input-field"
                   />
                 </div>
 
                 <button
                   type="button"
                   onClick={() => removeSCILink(index)}
-                  className="mt-6 text-red-600 hover:text-red-800"
+                  className="mt-6 btn-danger"
+                  aria-label="Retirer cette SCI"
                 >
-                  ✕
+                  <X size={16} strokeWidth={1.5} aria-hidden />
                 </button>
               </div>
             ))}
@@ -326,14 +328,14 @@ export default function ImmeubleForm({ onSubmit, onCancel, initialData, isEdit =
         <button
           type="button"
           onClick={onCancel}
-          className="px-4 py-2 border border-gray-300 rounded-md text-sm font-medium text-gray-700 hover:bg-gray-50"
+          className="btn-secondary"
         >
           Annuler
         </button>
         <button
           type="submit"
           disabled={loading}
-          className="px-4 py-2 border border-transparent rounded-md shadow-sm text-sm font-medium text-white bg-stone-800 hover:bg-stone-700 focus:outline-none disabled:opacity-50"
+          className="btn-primary"
         >
           {loading ? 'Enregistrement...' : (isEdit ? 'Modifier' : 'Créer')}
         </button>

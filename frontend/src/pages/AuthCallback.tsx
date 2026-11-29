@@ -2,6 +2,7 @@ import { useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../hooks/useAuth'
 import toast from 'react-hot-toast'
+import { Spinner } from '../components/ui'
 
 /**
  * Page intermédiaire après le login Microsoft.
@@ -18,7 +19,7 @@ export default function AuthCallback() {
 
     if (token) {
       loginWithToken(token)
-      toast.success('Connexion Microsoft réussie !')
+      toast.success('Connexion Microsoft réussie')
       navigate('/', { replace: true })
     } else {
       const messages: Record<string, string> = {
@@ -34,11 +35,10 @@ export default function AuthCallback() {
   }, [])
 
   return (
-    <div className="min-h-screen flex items-center justify-center" style={{ backgroundColor: '#f7f5f3' }}>
+    <div className="min-h-screen flex items-center justify-center bg-white">
       <div className="text-center">
-        <div className="animate-spin rounded-full h-10 w-10 border-2 border-t-transparent mx-auto mb-4"
-          style={{ borderColor: '#978A47', borderTopColor: 'transparent' }} />
-        <p className="text-sm" style={{ color: '#6b7280' }}>Connexion en cours…</p>
+        <div className="mb-4 flex justify-center"><Spinner size={36} /></div>
+        <p className="text-sm" style={{ color: '#6B6B6B' }}>Connexion en cours…</p>
       </div>
     </div>
   )

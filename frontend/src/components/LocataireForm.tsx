@@ -103,11 +103,11 @@ export default function LocataireForm({ onSubmit, onCancel, initialData, isEdit 
     <form onSubmit={handleSubmit} className="space-y-6">
       {/* Type de locataire */}
       <div>
-        <h4 className="text-md font-medium text-gray-900 mb-4">Type de locataire</h4>
+        <h4 className="section-title mb-4">Type de locataire</h4>
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           <div>
             <label className="block text-sm font-medium text-gray-700">
-              Code Locataire <span className="text-red-500">*</span>
+              Code Locataire <span className="text-red-700">*</span>
             </label>
             <input
               type="text"
@@ -116,21 +116,21 @@ export default function LocataireForm({ onSubmit, onCancel, initialData, isEdit 
               onChange={handleChange}
               disabled={isEdit}
               required
-              className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none disabled:bg-gray-100"
+              className="mt-1 input-field disabled:bg-neutral-100"
               placeholder="Ex: LOC001"
             />
           </div>
 
           <div className="md:col-span-2">
             <label className="block text-sm font-medium text-gray-700">
-              Type <span className="text-red-500">*</span>
+              Type <span className="text-red-700">*</span>
             </label>
             <select
               name="type"
               value={formData.type}
               onChange={handleChange}
               required
-              className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none"
+              className="mt-1 input-field"
             >
               <option value="entreprise">Entreprise</option>
               <option value="particulier">Particulier</option>
@@ -142,11 +142,11 @@ export default function LocataireForm({ onSubmit, onCancel, initialData, isEdit 
       {/* Informations Entreprise */}
       {formData.type === 'entreprise' && (
         <div>
-          <h4 className="text-md font-medium text-gray-900 mb-4">Informations de l'entreprise</h4>
+          <h4 className="section-title mb-4">Informations de l'entreprise</h4>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div className="md:col-span-2">
               <label className="block text-sm font-medium text-gray-700">
-                Raison sociale <span className="text-red-500">*</span>
+                Raison sociale <span className="text-red-700">*</span>
               </label>
               <input
                 type="text"
@@ -154,7 +154,7 @@ export default function LocataireForm({ onSubmit, onCancel, initialData, isEdit 
                 value={formData.company_name}
                 onChange={handleChange}
                 required={formData.type === 'entreprise'}
-                className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none"
+                className="mt-1 input-field"
                 placeholder="Ex: SARL Exemple"
               />
             </div>
@@ -169,7 +169,7 @@ export default function LocataireForm({ onSubmit, onCancel, initialData, isEdit 
                 value={formData.siret}
                 onChange={handleChange}
                 maxLength={14}
-                className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none"
+                className="mt-1 input-field"
                 placeholder="12345678901234"
               />
             </div>
@@ -183,7 +183,7 @@ export default function LocataireForm({ onSubmit, onCancel, initialData, isEdit 
                 name="tva_number"
                 value={formData.tva_number}
                 onChange={handleChange}
-                className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none"
+                className="mt-1 input-field"
                 placeholder="FR12345678901"
               />
             </div>
@@ -194,11 +194,11 @@ export default function LocataireForm({ onSubmit, onCancel, initialData, isEdit 
       {/* Informations Particulier */}
       {formData.type === 'particulier' && (
         <div>
-          <h4 className="text-md font-medium text-gray-900 mb-4">Informations personnelles</h4>
+          <h4 className="section-title mb-4">Informations personnelles</h4>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
               <label className="block text-sm font-medium text-gray-700">
-                Prénom <span className="text-red-500">*</span>
+                Prénom <span className="text-red-700">*</span>
               </label>
               <input
                 type="text"
@@ -206,14 +206,14 @@ export default function LocataireForm({ onSubmit, onCancel, initialData, isEdit 
                 value={formData.first_name}
                 onChange={handleChange}
                 required={formData.type === 'particulier'}
-                className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none"
+                className="mt-1 input-field"
                 placeholder="Jean"
               />
             </div>
 
             <div>
               <label className="block text-sm font-medium text-gray-700">
-                Nom <span className="text-red-500">*</span>
+                Nom <span className="text-red-700">*</span>
               </label>
               <input
                 type="text"
@@ -221,7 +221,7 @@ export default function LocataireForm({ onSubmit, onCancel, initialData, isEdit 
                 value={formData.last_name}
                 onChange={handleChange}
                 required={formData.type === 'particulier'}
-                className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none"
+                className="mt-1 input-field"
                 placeholder="Dupont"
               />
             </div>
@@ -231,7 +231,7 @@ export default function LocataireForm({ onSubmit, onCancel, initialData, isEdit 
 
       {/* Contact */}
       <div>
-        <h4 className="text-md font-medium text-gray-900 mb-4">Contact</h4>
+        <h4 className="section-title mb-4">Contact</h4>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div>
             <label className="block text-sm font-medium text-gray-700">
@@ -242,7 +242,7 @@ export default function LocataireForm({ onSubmit, onCancel, initialData, isEdit 
               name="email"
               value={formData.email}
               onChange={handleChange}
-              className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none"
+              className="mt-1 input-field"
               placeholder="contact@exemple.fr"
             />
           </div>
@@ -256,7 +256,7 @@ export default function LocataireForm({ onSubmit, onCancel, initialData, isEdit 
               name="phone"
               value={formData.phone}
               onChange={handleChange}
-              className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none"
+              className="mt-1 input-field"
               placeholder="01 23 45 67 89"
             />
           </div>
@@ -270,7 +270,7 @@ export default function LocataireForm({ onSubmit, onCancel, initialData, isEdit 
               value={formData.address}
               onChange={handleChange}
               rows={2}
-              className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none"
+              className="mt-1 input-field"
               placeholder="Adresse complète"
             />
           </div>
@@ -284,7 +284,7 @@ export default function LocataireForm({ onSubmit, onCancel, initialData, isEdit 
               name="city"
               value={formData.city}
               onChange={handleChange}
-              className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none"
+              className="mt-1 input-field"
               placeholder="Paris"
             />
           </div>
@@ -299,7 +299,7 @@ export default function LocataireForm({ onSubmit, onCancel, initialData, isEdit 
               value={formData.postal_code}
               onChange={handleChange}
               maxLength={5}
-              className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none"
+              className="mt-1 input-field"
               placeholder="75001"
             />
           </div>
@@ -316,7 +316,7 @@ export default function LocataireForm({ onSubmit, onCancel, initialData, isEdit 
           value={formData.notes}
           onChange={handleChange}
           rows={3}
-          className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none"
+          className="mt-1 input-field"
           placeholder="Informations complémentaires"
         />
       </div>
@@ -325,14 +325,14 @@ export default function LocataireForm({ onSubmit, onCancel, initialData, isEdit 
         <button
           type="button"
           onClick={onCancel}
-          className="px-4 py-2 border border-gray-300 rounded-md text-sm font-medium text-gray-700 hover:bg-gray-50"
+          className="btn-secondary"
         >
           Annuler
         </button>
         <button
           type="submit"
           disabled={loading}
-          className="px-4 py-2 border border-transparent rounded-md shadow-sm text-sm font-medium text-white bg-stone-800 hover:bg-stone-700 focus:outline-none disabled:opacity-50"
+          className="btn-primary"
         >
           {loading ? 'Enregistrement...' : (isEdit ? 'Modifier' : 'Créer')}
         </button>

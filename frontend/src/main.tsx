@@ -22,7 +22,14 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
       <BrowserRouter>
         <AuthProvider>
           <App />
-          <Toaster position="top-right" />
+          <Toaster
+            position="top-right"
+            toastOptions={{
+              style: { borderRadius: '2px', border: '1px solid #E5E5E5', color: '#111111', fontFamily: 'Inter, sans-serif', fontSize: '14px', boxShadow: '0 8px 24px rgba(0,0,0,0.12)' },
+              success: { iconTheme: { primary: '#2E7D4F', secondary: '#fff' } },
+              error: { iconTheme: { primary: '#B3261E', secondary: '#fff' } },
+            }}
+          />
         </AuthProvider>
       </BrowserRouter>
     </QueryClientProvider>

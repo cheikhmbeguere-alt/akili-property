@@ -1,6 +1,8 @@
 import { useQuery } from '@tanstack/react-query'
 import toast from 'react-hot-toast'
 import { quittancesAPI } from '../services/api'
+import { Download } from 'lucide-react'
+import { fmtMontant, Spinner } from './ui'
 
 const TYPE_DOC_LABELS: Record<string, string> = {
   quittance:   'Quittance',
@@ -8,14 +10,7 @@ const TYPE_DOC_LABELS: Record<string, string> = {
   appel_loyer: 'Appel de loyer',
 }
 
-const TYPE_DOC_COLORS: Record<string, { bg: string; color: string }> = {
-  quittance:   { bg: '#d1fae5', color: '#065f46' },
-  facture:     { bg: '#dbeafe', color: '#1d4ed8' },
-  appel_loyer: { bg: '#fef3c7', color: '#92400e' },
-}
-
-const formatEur = (val: any) =>
-  parseFloat(val || 0).toLocaleString('fr-FR', { style: 'currency', currency: 'EUR' })
+const formatEur = (val: any) => fmtMontant(parseFloat(val || 0))
 
 interface Props {
   bailId: number
@@ -48,9 +43,8 @@ export default function QuittancesEnAttente({ bailId, colSpan = 9 }: Props) {
   if (isLoading) return (
     <tr>
       <td colSpan={colSpan} className="px-8 py-3">
-        <div className="flex items-center gap-2 text-xs" style={{ color: '#9ca3af' }}>
-          <div className="animate-spin rounded-full h-3 w-3 border border-t-transparent"
-            style={{ borderColor: '#978A47', borderTopColor: 'transparent' }} />
+        <div className="flex items-center gap-2 text-xs" style={{ color: '#6B6B6B' }}>
+          <Spinner size={12} />
           Chargement des factures…
         </div>
       </td>
@@ -62,7 +56,7 @@ export default function QuittancesEnAttente({ bailId, colSpan = 9 }: Props) {
   if (quittances.length === 0) return (
     <tr>
       <td colSpan={colSpan} className="px-8 py-3">
-        <p className="text-xs italic" style={{ color: '#9ca3af' }}>Aucune facture en attente.</p>
+        <p className="text-xs italic" style={{ color: '#6B6B6B' }}>Aucune facture en attente.</p>
       </td>
     </tr>
   )
@@ -70,26 +64,24 @@ export default function QuittancesEnAttente({ bailId, colSpan = 9 }: Props) {
   return (
     <tr>
       <td colSpan={colSpan} className="px-0 pt-0 pb-0">
-        <div className="mx-4 mb-3 rounded-lg overflow-hidden border" style={{ borderColor: '#e2e8f0' }}>
+        <div className="mx-4 mb-3 rounded-sm overflow-hidden border border-neutral-200">
           {/* Titre */}
-          <div className="px-4 py-2" style={{ backgroundColor: '#f8f7f4' }}>
-            <p className="text-xs font-semibold uppercase tracking-wide" style={{ color: '#6b7280' }}>
-              📄 Factures / Quittances en attente ({quittances.length})
+          <div className="px-4 py-2 bg-akili-ivory border-b border-neutral-200">
+            <p className="text-[11px] font-semibold uppercase tracking-wide font-heading text-neutral-500">
+              Factures / Quittances en attente ({quittances.length})
             </p>
           </div>
           {/* Table */}
-          <table className="w-full text-xs">
+          <table className="table-akili text-xs">
             <thead>
-              <tr style={{ backgroundColor: '#faf9f7', borderBottom: '1px solid #ede9e6' }}>
+              <tr>
                 {['N° Document', 'Type', 'Période', 'Échéance', 'Montant TTC', 'PDF'].map(h => (
-                  <th key={h} className="px-4 py-2 text-left font-semibold uppercase tracking-wide whitespace-nowrap"
-                    style={{ color: '#9ca3af' }}>{h}</th>
+                  <th key={h} className={h === 'Montant TTC' ? '!text-right' : ''}>{h}</th>
                 ))}
               </tr>
             </thead>
             <tbody>
               {quittances.map((q: any) => {
-                const typeColors = TYPE_DOC_COLORS[q.type_document] || { bg: '#f3f4f6', color: '#6b7280' }
                 const debut      = q.period_start
                   ? new Date(q.period_start).toLocaleDateString('fr-FR', { month: 'short', year: 'numeric' })
                   : '—'
@@ -97,29 +89,27 @@ export default function QuittancesEnAttente({ bailId, colSpan = 9 }: Props) {
                   ? new Date(q.due_date).toLocaleDateString('fr-FR')
                   : '—'
                 return (
-                  <tr key={q.id} className="border-b" style={{ borderColor: '#f5f3f0' }}>
-                    <td className="px-4 py-2 font-medium" style={{ color: '#1a1a1a' }}>
+                  <tr key={q.id}>
+                    <td className="px-4 py-2 font-medium" style={{ color: '#111111' }}>
                       {q.code || `#${q.id}`}
                     </td>
                     <td className="px-4 py-2">
-                      <span className="px-2 py-0.5 rounded-full text-xs font-medium"
-                        style={{ backgroundColor: typeColors.bg, color: typeColors.color }}>
+                      <span className="badge-termine">
                         {TYPE_DOC_LABELS[q.type_document] || q.type_document}
                       </span>
                     </td>
-                    <td className="px-4 py-2" style={{ color: '#6b7280' }}>{debut}</td>
-                    <td className="px-4 py-2" style={{ color: '#6b7280' }}>{echeance}</td>
-                    <td className="px-4 py-2 font-semibold" style={{ color: '#dc2626' }}>
+                    <td className="px-4 py-2" style={{ color: '#6B6B6B' }}>{debut}</td>
+                    <td className="px-4 py-2" style={{ color: '#6B6B6B' }}>{echeance}</td>
+                    <td className="px-4 py-2 font-semibold num">
                       {formatEur(q.total_ttc)}
                     </td>
                     <td className="px-4 py-2">
                       <button
                         onClick={() => handlePdf(q.id, q.code || `quittance-${q.id}`)}
-                        className="text-xs px-2 py-1 rounded border transition-colors hover:bg-gray-50"
-                        style={{ color: '#978A47', borderColor: '#e2e8f0' }}
+                        className="btn-ghost text-xs"
                         title="Télécharger le PDF"
                       >
-                        ⬇ PDF
+                        <Download size={14} strokeWidth={1.5} aria-hidden /> PDF
                       </button>
                     </td>
                   </tr>

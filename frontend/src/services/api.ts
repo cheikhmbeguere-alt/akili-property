@@ -248,4 +248,18 @@ export const reportsAPI = {
   },
 }
 
+// Portefeuille Pennylane du cabinet (superadmin) : sociétés, analyse des balances, rattachement à un client
+export const pennylaneCabinetAPI = {
+  getSocietes: (rafraichir?: boolean) =>
+    api.get('/pennylane-cabinet/societes', { params: rafraichir ? { rafraichir: 1 } : undefined }),
+  analyser:    (ids: string[]) => api.post('/pennylane-cabinet/analyser', { ids }),
+  rattacher:   (data: { tenantId?: number; nouveauClientNom?: string; societes: string[] }) =>
+    api.post('/pennylane-cabinet/rattacher', data),
+}
+
 export default api
+
+// État locatif lot par lot à une date (onglet « État locatif »)
+export const etatLocatifAPI = {
+  get: (params: { date?: string; sci_id?: number }) => api.get('/reports/etat-locatif', { params }),
+}

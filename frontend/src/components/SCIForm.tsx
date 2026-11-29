@@ -70,7 +70,7 @@ export default function SCIForm({ onSubmit, onCancel, initialData, isEdit = fals
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         <div>
           <label className="block text-sm font-medium text-gray-700">
-            Code SCI <span className="text-red-500">*</span>
+            Code SCI <span className="text-red-700">*</span>
           </label>
           <input
             type="text"
@@ -79,14 +79,14 @@ export default function SCIForm({ onSubmit, onCancel, initialData, isEdit = fals
             onChange={handleChange}
             disabled={isEdit}
             required
-            className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none disabled:bg-gray-100"
+            className="mt-1 input-field disabled:bg-neutral-100"
             placeholder="Ex: SCI01"
           />
         </div>
 
         <div>
           <label className="block text-sm font-medium text-gray-700">
-            Nom <span className="text-red-500">*</span>
+            Nom <span className="text-red-700">*</span>
           </label>
           <input
             type="text"
@@ -94,7 +94,7 @@ export default function SCIForm({ onSubmit, onCancel, initialData, isEdit = fals
             value={formData.name}
             onChange={handleChange}
             required
-            className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none"
+            className="mt-1 input-field"
             placeholder="Ex: SCI du Centre"
           />
         </div>
@@ -109,7 +109,7 @@ export default function SCIForm({ onSubmit, onCancel, initialData, isEdit = fals
             value={formData.siret}
             onChange={handleChange}
             maxLength={14}
-            className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none"
+            className="mt-1 input-field"
             placeholder="12345678901234"
           />
         </div>
@@ -123,7 +123,7 @@ export default function SCIForm({ onSubmit, onCancel, initialData, isEdit = fals
             name="tva_number"
             value={formData.tva_number}
             onChange={handleChange}
-            className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none"
+            className="mt-1 input-field"
             placeholder="FR12345678901"
           />
         </div>
@@ -138,7 +138,7 @@ export default function SCIForm({ onSubmit, onCancel, initialData, isEdit = fals
           value={formData.address}
           onChange={handleChange}
           rows={3}
-          className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none"
+          className="mt-1 input-field"
           placeholder="Adresse complète de la SCI"
         />
       </div>
@@ -147,14 +147,14 @@ export default function SCIForm({ onSubmit, onCancel, initialData, isEdit = fals
         <button
           type="button"
           onClick={onCancel}
-          className="px-4 py-2 border border-gray-300 rounded-md text-sm font-medium text-gray-700 hover:bg-gray-50"
+          className="btn-secondary"
         >
           Annuler
         </button>
         <button
           type="submit"
           disabled={loading}
-          className="px-4 py-2 border border-transparent rounded-md shadow-sm text-sm font-medium text-white bg-stone-800 hover:bg-stone-700 focus:outline-none disabled:opacity-50"
+          className="btn-primary"
         >
           {loading ? 'Enregistrement...' : (isEdit ? 'Modifier' : 'Créer')}
         </button>

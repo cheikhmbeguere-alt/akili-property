@@ -13,7 +13,7 @@ export default function Login() {
     setLoading(true)
     try {
       await login(email, password)
-      toast.success('Connexion réussie !')
+      toast.success('Connexion réussie')
     } catch (error: any) {
       toast.error(error.response?.data?.error || 'Erreur de connexion')
     } finally {
@@ -22,115 +22,45 @@ export default function Login() {
   }
 
   return (
-    <div className="min-h-screen flex" style={{ backgroundColor: '#f7f5f3' }}>
-      {/* Panneau gauche - branding */}
-      <div
-        className="hidden lg:flex lg:w-1/2 flex-col justify-between p-12"
-        style={{ backgroundColor: '#1a1a1a' }}
-      >
-        <div className="flex items-center gap-3">
-          {/* Real AKILI logo — dark bg variant (K, L = white) */}
-          <svg width="126" height="36" viewBox="25 258 305 57" xmlns="http://www.w3.org/2000/svg">
-            <defs>
-              <clipPath id="login-logo-clip">
-                <path d="M 28.773438 259.585938 L 88.773438 259.585938 L 88.773438 311.335938 L 28.773438 311.335938 Z" clipRule="nonzero"/>
-              </clipPath>
-            </defs>
-            <g fill="#ffffff" fillOpacity="1" transform="translate(101.483377, 305.097021)">
-              <path d="M 76.46875 0 L 52.703125 0 L 33.984375 -14.59375 L 23.15625 -7.203125 L 23.15625 0 L 4.859375 0 L 4.859375 -43.625 L 23.15625 -43.625 L 23.15625 -23.4375 L 52.53125 -43.625 L 76.46875 -43.625 L 45.234375 -22.28125 Z"/>
-            </g>
-            <g fill="#af9500" fillOpacity="1" transform="translate(191.354468, 305.097021)">
-              <path d="M 23.15625 0 L 4.859375 0 L 4.859375 -43.625 L 23.15625 -43.625 Z"/>
-            </g>
-            <g fill="#ffffff" fillOpacity="1" transform="translate(232.323216, 305.097021)">
-              <path d="M 55.78125 0 L 4.859375 0 L 4.859375 -43.625 L 23.15625 -43.625 L 23.15625 -10.796875 L 55.78125 -10.796875 Z"/>
-            </g>
-            <g fill="#af9500" fillOpacity="1" transform="translate(302.260711, 305.097021)">
-              <path d="M 23.15625 0 L 4.859375 0 L 4.859375 -43.625 L 23.15625 -43.625 Z"/>
-            </g>
-            <g clipPath="url(#login-logo-clip)">
-              <path fill="#af9500" fillOpacity="1" fillRule="evenodd"
-                d="M 28.777344 311.414062 L 67.546875 275.042969 L 58.667969 259.640625 L 43.683594 285.597656 Z
-                   M 35.535156 311.554688 L 33.480469 311.554688 L 58.699219 288.300781 L 66.992188 296.191406 Z
-                   M 88.640625 311.554688 L 61.335938 285.8125 L 69.386719 278.207031 Z"/>
-            </g>
-          </svg>
-          <span className="text-sm font-semibold uppercase" style={{ color: 'rgba(255,255,255,0.5)', letterSpacing: '0.12em' }}>PROPERTY</span>
+    <div className="min-h-screen flex bg-white">
+      {/* Panneau gauche : marque, fond noir */}
+      <div className="hidden lg:flex lg:w-1/2 flex-col justify-between p-12 bg-black">
+        <div className="flex items-end gap-3">
+          <img src="/brand/akili-logo-couleur-fond-noir.svg" alt="AKILI" style={{ height: 44, width: 'auto', marginLeft: -6 }} />
+          <span className="text-xs font-semibold uppercase font-heading pb-2" style={{ color: 'rgba(255,255,255,0.6)', letterSpacing: '0.18em' }}>Property</span>
         </div>
 
         <div>
-          <h1 className="text-4xl font-bold text-white leading-tight mb-4">
+          <span className="filet-or mb-6" aria-hidden />
+          <h1 className="text-4xl font-semibold text-white leading-tight mb-4">
             Gérez votre<br />patrimoine<br />immobilier
           </h1>
-          <p className="text-base" style={{ color: 'rgba(255,255,255,0.65)' }}>
+          <p className="text-base" style={{ color: 'rgba(255,255,255,0.7)' }}>
             SCI · Immeubles · Lots · Baux · Quittances
           </p>
         </div>
 
-        <div className="grid grid-cols-2 gap-4">
-          {[
-            { emoji: '🏢', label: 'Immeubles' },
-            { emoji: '📋', label: 'Baux' },
-            { emoji: '💰', label: 'Loyers' },
-            { emoji: '📊', label: 'Reporting' },
-          ].map((item) => (
-            <div
-              key={item.label}
-              className="flex items-center gap-3 p-4 rounded-xl"
-              style={{ backgroundColor: 'rgba(255,255,255,0.08)' }}
-            >
-              <span style={{ fontSize: '20px' }}>{item.emoji}</span>
-              <span className="text-sm font-medium" style={{ color: 'rgba(255,255,255,0.85)' }}>
-                {item.label}
-              </span>
-            </div>
-          ))}
-        </div>
+        <p className="text-xs" style={{ color: 'rgba(255,255,255,0.5)' }}>AKILI, expertise comptable</p>
       </div>
 
-      {/* Panneau droit - formulaire */}
+      {/* Panneau droit : formulaire */}
       <div className="flex-1 flex items-center justify-center p-8">
         <div className="w-full max-w-sm">
           {/* Logo mobile */}
-          <div className="flex items-center gap-2 mb-10 lg:hidden">
-            <svg height="36" viewBox="25 258 305 57" xmlns="http://www.w3.org/2000/svg" style={{ flexShrink: 0 }}>
-              <defs>
-                <clipPath id="mobile-logo-clip">
-                  <path d="M 28.773438 259.585938 L 88.773438 259.585938 L 88.773438 311.335938 L 28.773438 311.335938 Z" clipRule="nonzero"/>
-                </clipPath>
-              </defs>
-              <g fill="#1a1a1a" fillOpacity="1" transform="translate(101.483377, 305.097021)">
-                <path d="M 76.46875 0 L 52.703125 0 L 33.984375 -14.59375 L 23.15625 -7.203125 L 23.15625 0 L 4.859375 0 L 4.859375 -43.625 L 23.15625 -43.625 L 23.15625 -23.4375 L 52.53125 -43.625 L 76.46875 -43.625 L 45.234375 -22.28125 Z"/>
-              </g>
-              <g fill="#af9500" fillOpacity="1" transform="translate(191.354468, 305.097021)">
-                <path d="M 23.15625 0 L 4.859375 0 L 4.859375 -43.625 L 23.15625 -43.625 Z"/>
-              </g>
-              <g fill="#1a1a1a" fillOpacity="1" transform="translate(232.323216, 305.097021)">
-                <path d="M 55.78125 0 L 4.859375 0 L 4.859375 -43.625 L 23.15625 -43.625 L 23.15625 -10.796875 L 55.78125 -10.796875 Z"/>
-              </g>
-              <g fill="#af9500" fillOpacity="1" transform="translate(302.260711, 305.097021)">
-                <path d="M 23.15625 0 L 4.859375 0 L 4.859375 -43.625 L 23.15625 -43.625 Z"/>
-              </g>
-              <g clipPath="url(#mobile-logo-clip)">
-                <path fill="#af9500" fillOpacity="1" fillRule="evenodd"
-                  d="M 28.777344 311.414062 L 67.546875 275.042969 L 58.667969 259.640625 L 43.683594 285.597656 Z
-                     M 35.535156 311.554688 L 33.480469 311.554688 L 58.699219 288.300781 L 66.992188 296.191406 Z
-                     M 88.640625 311.554688 L 61.335938 285.8125 L 69.386719 278.207031 Z"/>
-              </g>
-            </svg>
-            <span className="text-base font-semibold uppercase" style={{ color: '#6b7280', letterSpacing: '0.12em' }}>PROPERTY</span>
+          <div className="flex items-end gap-2 mb-10 lg:hidden">
+            <img src="/brand/akili-logo-couleur.svg" alt="AKILI" style={{ height: 28, width: 'auto' }} />
+            <span className="text-xs font-semibold uppercase font-heading text-neutral-500" style={{ letterSpacing: '0.18em' }}>Property</span>
           </div>
 
           <div className="mb-8">
-            <h2 className="text-2xl font-bold" style={{ color: '#1a1a1a' }}>Connexion</h2>
-            <p className="text-sm mt-1" style={{ color: '#6b7280' }}>Accédez à votre espace de gestion</p>
+            <h2 className="text-2xl font-semibold text-neutral-900">Connexion</h2>
+            <p className="text-sm mt-1" style={{ color: '#6B6B6B' }}>Accédez à votre espace de gestion</p>
           </div>
 
           {/* Bouton Microsoft — méthode principale */}
           <a
             href="/api/auth/microsoft"
-            className="flex items-center justify-center gap-3 w-full py-2.5 px-4 rounded-lg border text-sm font-medium transition-colors hover:bg-gray-50"
-            style={{ borderColor: '#d1d5db', color: '#374151' }}
+            className="btn-secondary w-full py-2.5 gap-3 no-underline"
           >
             {/* Logo Microsoft officiel */}
             <svg width="20" height="20" viewBox="0 0 21 21" xmlns="http://www.w3.org/2000/svg">
@@ -144,14 +74,14 @@ export default function Login() {
 
           {/* Séparateur */}
           <div className="flex items-center gap-3 my-5">
-            <div className="flex-1 h-px" style={{ backgroundColor: '#e5e7eb' }} />
-            <span className="text-xs" style={{ color: '#9ca3af' }}>ou</span>
-            <div className="flex-1 h-px" style={{ backgroundColor: '#e5e7eb' }} />
+            <div className="flex-1 h-px" style={{ backgroundColor: '#E5E5E5' }} />
+            <span className="text-xs" style={{ color: '#6B6B6B' }}>ou</span>
+            <div className="flex-1 h-px" style={{ backgroundColor: '#E5E5E5' }} />
           </div>
 
           <form onSubmit={handleSubmit} className="space-y-5">
             <div>
-              <label htmlFor="email" className="block text-sm font-medium mb-1.5" style={{ color: '#374151' }}>
+              <label htmlFor="email" className="block text-sm font-medium mb-1.5" style={{ color: '#2B2B2B' }}>
                 Adresse email
               </label>
               <input
@@ -166,7 +96,7 @@ export default function Login() {
             </div>
 
             <div>
-              <label htmlFor="password" className="block text-sm font-medium mb-1.5" style={{ color: '#374151' }}>
+              <label htmlFor="password" className="block text-sm font-medium mb-1.5" style={{ color: '#2B2B2B' }}>
                 Mot de passe
               </label>
               <input

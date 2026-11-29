@@ -2,6 +2,8 @@ import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import toast from 'react-hot-toast'
 import { depotGarantieAPI } from '../services/api'
+import { fmtMontant, Spinner } from './ui'
+import { X, AlertTriangle, LogOut } from 'lucide-react'
 
 interface Props {
   bailId: number
@@ -9,8 +11,7 @@ interface Props {
   onSuccess: () => void
 }
 
-const fmt = (n: any) =>
-  parseFloat(n || 0).toLocaleString('fr-FR', { minimumFractionDigits: 2 }) + ' €'
+const fmt = (n: any) => fmtMontant(parseFloat(n || 0))
 
 export default function SortieLocataireModal({ bailId, onClose, onSuccess }: Props) {
   const [dateSortie, setDateSortie] = useState(new Date().toISOString().split('T')[0])
@@ -39,7 +40,7 @@ export default function SortieLocataireModal({ bailId, onClose, onSuccess }: Pro
         retenues: retenuesNum,
         notes: notes || undefined,
       })
-      toast.success('Sortie enregistrée — bail terminé')
+      toast.success('Sortie enregistrée, bail terminé')
       onSuccess()
       onClose()
     } catch (err: any) {
@@ -51,67 +52,66 @@ export default function SortieLocataireModal({ bailId, onClose, onSuccess }: Pro
 
   return (
     <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4" onClick={onClose}>
-      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto"
+      <div className="bg-white rounded shadow-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto"
         onClick={e => e.stopPropagation()}>
 
         {/* Header */}
-        <div className="flex items-center justify-between p-5 border-b" style={{ borderColor: '#e2e8f0' }}>
+        <div className="flex items-center justify-between p-5 border-b" style={{ borderColor: '#E5E5E5' }}>
           <div>
-            <h2 className="text-base font-bold" style={{ color: '#1a1a1a' }}>
-              🚪 Sortie de locataire
+            <h2 className="section-title flex items-center gap-2">
+              <LogOut size={16} strokeWidth={1.5} className="text-neutral-700" aria-hidden /> Sortie de locataire
             </h2>
             {calcul && (
-              <p className="text-xs mt-0.5" style={{ color: '#9ca3af' }}>
+              <p className="text-xs mt-0.5" style={{ color: '#6B6B6B' }}>
                 {calcul.locataire_nom} · {calcul.immeuble_name} / {calcul.lot_code}
               </p>
             )}
           </div>
-          <button onClick={onClose} className="text-gray-400 hover:text-gray-600 text-xl font-light">✕</button>
+          <button onClick={onClose} className="btn-ghost" aria-label="Fermer"><X size={18} strokeWidth={1.5} /></button>
         </div>
 
         {isLoading ? (
           <div className="flex justify-center py-12">
-            <div className="animate-spin rounded-full h-8 w-8 border-2"
-              style={{ borderColor: '#978A47', borderTopColor: 'transparent' }} />
+            <Spinner size={28} />
           </div>
         ) : (
           <form onSubmit={handleSubmit} className="p-5 space-y-5">
 
             {/* Calcul automatique */}
-            <div className="rounded-xl border p-4 space-y-2.5" style={{ backgroundColor: '#faf9f7', borderColor: '#e2e8f0' }}>
-              <p className="text-xs font-semibold uppercase tracking-wide mb-3" style={{ color: '#9ca3af' }}>
+            <div className="rounded border p-4 space-y-2.5" style={{ borderColor: '#E5E5E5' }}>
+              <p className="text-[11px] font-semibold uppercase tracking-[0.08em] font-heading mb-3" style={{ color: '#6B6B6B' }}>
                 Récapitulatif financier
               </p>
 
               <div className="flex items-center justify-between text-sm">
-                <span style={{ color: '#6b7280' }}>Dépôt de garantie reçu</span>
-                <span className="font-semibold" style={{ color: '#1a1a1a' }}>{fmt(depotRecu)}</span>
+                <span style={{ color: '#6B6B6B' }}>Dépôt de garantie reçu</span>
+                <span className="font-semibold tabular-nums whitespace-nowrap" style={{ color: '#111111' }}>{fmt(depotRecu)}</span>
               </div>
 
               {soldeImpaye > 0 && (
                 <div className="flex items-center justify-between text-sm">
-                  <span style={{ color: '#6b7280' }}>Loyers impayés</span>
-                  <span className="font-semibold" style={{ color: '#dc2626' }}>− {fmt(soldeImpaye)}</span>
+                  <span style={{ color: '#6B6B6B' }}>Loyers impayés</span>
+                  <span className="font-semibold tabular-nums whitespace-nowrap" style={{ color: '#B3261E' }}>− {fmt(soldeImpaye)}</span>
                 </div>
               )}
 
               {retenuesNum > 0 && (
                 <div className="flex items-center justify-between text-sm">
-                  <span style={{ color: '#6b7280' }}>Retenues (dégradations)</span>
-                  <span className="font-semibold" style={{ color: '#dc2626' }}>− {fmt(retenuesNum)}</span>
+                  <span style={{ color: '#6B6B6B' }}>Retenues (dégradations)</span>
+                  <span className="font-semibold tabular-nums whitespace-nowrap" style={{ color: '#B3261E' }}>− {fmt(retenuesNum)}</span>
                 </div>
               )}
 
-              <div className="border-t pt-2.5" style={{ borderColor: '#e2e8f0' }}>
+              <div className="border-t pt-2.5" style={{ borderColor: '#E5E5E5' }}>
                 <div className="flex items-center justify-between">
-                  <span className="text-sm font-bold" style={{ color: '#1a1a1a' }}>Montant à restituer</span>
-                  <span className="text-lg font-bold"
-                    style={{ color: montantRestitue > 0 ? '#16a34a' : '#dc2626' }}>
+                  <span className="text-sm font-semibold font-heading" style={{ color: '#111111' }}>Montant à restituer</span>
+                  <span className="text-lg font-semibold font-heading tabular-nums whitespace-nowrap"
+                    style={{ color: '#111111' }}>
                     {fmt(montantRestitue)}
                   </span>
                 </div>
                 {montantRestitue === 0 && depotRecu > 0 && (
-                  <p className="text-xs mt-1" style={{ color: '#9ca3af' }}>
+                  <p className="text-xs mt-1" style={{ color: '#6B6B6B' }}>
                     Le dépôt de garantie est intégralement retenu
                   </p>
                 )}
@@ -121,21 +121,19 @@ export default function SortieLocataireModal({ bailId, onClose, onSuccess }: Pro
             {/* Formulaire */}
             <div className="grid grid-cols-2 gap-4">
               <div>
-                <label className="block text-xs font-semibold mb-1.5" style={{ color: '#374151' }}>
+                <label className="block text-xs font-semibold mb-1.5" style={{ color: '#2B2B2B' }}>
                   Date de sortie *
                 </label>
-                <input type="date" value={dateSortie}
+                <input type="date" lang="fr" value={dateSortie}
                   onChange={e => setDateSortie(e.target.value)} required
-                  className="w-full border rounded-lg px-3 py-2 text-sm outline-none"
-                  style={{ borderColor: '#e2e8f0' }} />
+                  className="input-field" />
               </div>
               <div>
-                <label className="block text-xs font-semibold mb-1.5" style={{ color: '#374151' }}>
+                <label className="block text-xs font-semibold mb-1.5" style={{ color: '#2B2B2B' }}>
                   État des lieux
                 </label>
                 <select value={etatDesLieux} onChange={e => setEtatDesLieux(e.target.value)}
-                  className="w-full border rounded-lg px-3 py-2 text-sm outline-none"
-                  style={{ borderColor: '#e2e8f0' }}>
+                  className="input-field">
                   <option value="bon_etat">Bon état</option>
                   <option value="degradations">Dégradations</option>
                   <option value="non_realise">Non réalisé</option>
@@ -144,44 +142,39 @@ export default function SortieLocataireModal({ bailId, onClose, onSuccess }: Pro
             </div>
 
             <div>
-              <label className="block text-xs font-semibold mb-1.5" style={{ color: '#374151' }}>
+              <label className="block text-xs font-semibold mb-1.5" style={{ color: '#2B2B2B' }}>
                 Retenues pour dégradations (€)
               </label>
               <input type="number" min="0" step="0.01" value={retenues}
                 onChange={e => setRetenues(e.target.value)}
-                placeholder="0.00"
-                className="w-full border rounded-lg px-3 py-2 text-sm outline-none"
-                style={{ borderColor: '#e2e8f0' }} />
+                placeholder="0,00"
+                className="input-field" />
             </div>
 
             <div>
-              <label className="block text-xs font-semibold mb-1.5" style={{ color: '#374151' }}>
+              <label className="block text-xs font-semibold mb-1.5" style={{ color: '#2B2B2B' }}>
                 Notes (optionnel)
               </label>
               <textarea value={notes} onChange={e => setNotes(e.target.value)} rows={2}
                 placeholder="Observations sur l'état du logement, motif de retenue..."
-                className="w-full border rounded-lg px-3 py-2 text-sm outline-none resize-none"
-                style={{ borderColor: '#e2e8f0' }} />
+                className="input-field resize-none" />
             </div>
 
             {/* Avertissement */}
-            <div className="rounded-lg p-3" style={{ backgroundColor: '#fef3c7', borderLeft: '3px solid #d97706' }}>
-              <p className="text-xs font-semibold" style={{ color: '#92400e' }}>⚠️ Action irréversible</p>
-              <p className="text-xs mt-0.5" style={{ color: '#78350f' }}>
+            <div className="rounded p-3" style={{ backgroundColor: '#FBEBD6' }}>
+              <p className="text-xs font-semibold flex items-center gap-1.5" style={{ color: '#B26A00' }}><AlertTriangle size={14} strokeWidth={1.5} aria-hidden /> Action irréversible</p>
+              <p className="text-xs mt-0.5" style={{ color: '#B26A00' }}>
                 Cette action terminera le bail définitivement et enregistrera le mouvement de dépôt de garantie.
               </p>
             </div>
 
             <div className="flex gap-3">
-              <button type="button" onClick={onClose}
-                className="flex-1 py-2.5 rounded-lg text-sm font-medium border"
-                style={{ borderColor: '#e2e8f0', color: '#6b7280' }}>
+              <button type="button" onClick={onClose} className="btn-secondary flex-1">
                 Annuler
               </button>
               <button type="submit" disabled={saving}
-                className="flex-1 py-2.5 rounded-lg text-sm font-semibold text-white disabled:opacity-40"
-                style={{ backgroundColor: '#978A47' }}>
-                {saving ? '⏳ Enregistrement…' : '✅ Confirmer la sortie'}
+                className="btn-primary flex-1">
+                {saving ? 'Enregistrement…' : 'Confirmer la sortie'}
               </button>
             </div>
           </form>
