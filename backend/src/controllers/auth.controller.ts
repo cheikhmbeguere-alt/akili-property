@@ -227,11 +227,16 @@ export const microsoftCallback = async (req: Request, res: Response) => {
       Buffer.from(tokenData.id_token.split('.')[1], 'base64url').toString()
     );
     const tid = String(idPayload.tid || '').toLowerCase();
-    if (idPayload.aud !== AZURE_CLIENT_ID || !AZURE_ALLOWED_TENANTS.includes(tid)) {
-      console.warn('SSO refusé : annuaire non autorisé', { tid });
+    const oid = String(idPayload.oid || '').toLowerCase();
+    const issAttendu = `https://login.microsoftonline.com/${tid}/v2.0`;
+    if (idPayload.aud !== AZURE_CLIENT_ID || !AZURE_ALLOWED_TENANTS.includes(tid)
+        || String(idPayload.iss || '').toLowerCase() !== issAttendu || !oid) {
+      console.warn('SSO refusé : annuaire, émetteur ou audience non conforme', { tid });
       return res.redirect(`${FRONTEND_URL}/auth-callback?error=unauthorized`);
     }
-    const email = idPayload.email || idPayload.preferred_username;
+    // UPN (preferred_username) : son domaine doit être vérifié dans l'annuaire,
+    // contrairement à l'attribut « email », modifiable librement.
+    const email = idPayload.preferred_username;
 
     if (!email) {
       return res.redirect(`${FRONTEND_URL}/auth-callback?error=no_email`);
@@ -239,7 +244,7 @@ export const microsoftCallback = async (req: Request, res: Response) => {
 
     // Chercher l'utilisateur en base
     const userRes = await pool.query(
-      'SELECT id, email, first_name, last_name, role, is_active, tenant_id FROM users WHERE LOWER(email) = LOWER($1)',
+      'SELECT id, email, first_name, last_name, role, is_active, tenant_id, ms_tid, ms_oid FROM users WHERE LOWER(email) = LOWER($1)',
       [email]
     );
 
@@ -248,6 +253,21 @@ export const microsoftCallback = async (req: Request, res: Response) => {
     }
 
     const user = userRes.rows[0];
+
+    // Compte déjà lié à une identité Microsoft : elle doit être la même.
+    if (user.ms_oid && (user.ms_oid !== oid || user.ms_tid !== tid)) {
+      console.warn('SSO refusé : identité Microsoft différente de celle liée au compte', { userId: user.id });
+      return res.redirect(`${FRONTEND_URL}/auth-callback?error=unauthorized`);
+    }
+    if (!user.ms_oid) {
+      // Premier passage : on lie (refusé si cette identité est déjà liée à un autre compte).
+      try {
+        await pool.query('UPDATE users SET ms_tid = $1, ms_oid = $2 WHERE id = $3 AND ms_oid IS NULL', [tid, oid, user.id]);
+      } catch (e: any) {
+        if (e.code === '23505') return res.redirect(`${FRONTEND_URL}/auth-callback?error=unauthorized`);
+        throw e;
+      }
+    }
 
     // Générer le JWT AKILI
     const token = jwt.sign(
