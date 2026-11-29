@@ -1,12 +1,23 @@
 import { Request, Response } from 'express';
+import crypto from 'crypto';
 import bcrypt from 'bcrypt';
 import jwt from 'jsonwebtoken';
 import pool from '../config/database';
 import { AuthRequest } from '../middleware/auth.middleware';
 
-const AZURE_TENANT_ID  = process.env.AZURE_TENANT_ID!;
-const AZURE_CLIENT_ID  = process.env.AZURE_CLIENT_ID!;
-const AZURE_CLIENT_SECRET = process.env.AZURE_CLIENT_SECRET!;
+// Application Entra : noms AZURE_* ou ceux d'akili-pilot (AZURE_AD_*), même appli.
+const AZURE_TENANT_ID     = process.env.AZURE_TENANT_ID     || process.env.AZURE_AD_TENANT_ID     || '';
+const AZURE_CLIENT_ID     = process.env.AZURE_CLIENT_ID     || process.env.AZURE_AD_CLIENT_ID     || '';
+const AZURE_CLIENT_SECRET = process.env.AZURE_CLIENT_SECRET || process.env.AZURE_AD_CLIENT_SECRET || '';
+// Annuaires autorisés (liste blanche) : sans elle, une appli multi-annuaires
+// accepterait un compte d'un annuaire quelconque portant l'e-mail d'un de nos
+// utilisateurs (usurpation par l'e-mail).
+const AZURE_ALLOWED_TENANTS = (process.env.AZURE_AD_ALLOWED_TENANTS || AZURE_TENANT_ID)
+  .split(',').map((t) => t.trim().toLowerCase()).filter(Boolean);
+// Un seul annuaire : on le vise directement ; plusieurs : point d'entrée « organizations ».
+const AZURE_AUTHORITY = AZURE_ALLOWED_TENANTS.length > 1 ? 'organizations' : AZURE_TENANT_ID;
+const SSO_CONFIGURE = Boolean(AZURE_CLIENT_ID && AZURE_CLIENT_SECRET && AZURE_ALLOWED_TENANTS.length > 0);
+const COOKIE_STATE = 'ms_sso_state';
 const IS_PROD = process.env.NODE_ENV === 'production';
 const REDIRECT_URI  = IS_PROD
   ? 'https://akiliproperty.fr/api/auth/callback/azure-ad'
@@ -140,27 +151,55 @@ export const changePassword = async (req: AuthRequest, res: Response) => {
   }
 };
 
+const lireCookie = (req: Request, nom: string): string | null => {
+  const brut = req.headers.cookie || '';
+  for (const part of brut.split(';')) {
+    const [k, ...v] = part.trim().split('=');
+    if (k === nom) return decodeURIComponent(v.join('='));
+  }
+  return null;
+};
+
 export const microsoftAuth = (_req: Request, res: Response) => {
+  if (!SSO_CONFIGURE) {
+    return res.redirect(`${FRONTEND_URL}/auth-callback?error=sso_non_configure`);
+  }
+  // state : lie le retour de Microsoft à CE navigateur (pas de connexion forcée)
+  const state = crypto.randomBytes(24).toString('base64url');
+  res.cookie(COOKIE_STATE, state, {
+    httpOnly: true, secure: IS_PROD, sameSite: 'lax', maxAge: 10 * 60 * 1000,
+    path: '/api/auth',
+  });
   const params = new URLSearchParams({
     client_id:     AZURE_CLIENT_ID,
     response_type: 'code',
     redirect_uri:  REDIRECT_URI,
     scope:         'openid email profile',
     response_mode: 'query',
+    state,
   });
-  res.redirect(`https://login.microsoftonline.com/${AZURE_TENANT_ID}/oauth2/v2.0/authorize?${params}`);
+  res.redirect(`https://login.microsoftonline.com/${AZURE_AUTHORITY}/oauth2/v2.0/authorize?${params}`);
 };
 
 export const microsoftCallback = async (req: Request, res: Response) => {
   try {
-    const { code, error } = req.query;
+    const { code, error, state } = req.query;
+    const attendu = lireCookie(req, COOKIE_STATE);
+    res.clearCookie(COOKIE_STATE, { path: '/api/auth' });
+    if (!SSO_CONFIGURE) {
+      return res.redirect(`${FRONTEND_URL}/auth-callback?error=sso_non_configure`);
+    }
     if (error || !code) {
+      return res.redirect(`${FRONTEND_URL}/auth-callback?error=microsoft_auth_failed`);
+    }
+    if (!attendu || typeof state !== 'string' || state.length !== attendu.length
+        || !crypto.timingSafeEqual(Buffer.from(state), Buffer.from(attendu))) {
       return res.redirect(`${FRONTEND_URL}/auth-callback?error=microsoft_auth_failed`);
     }
 
     // Échange du code contre un token
     const tokenRes = await fetch(
-      `https://login.microsoftonline.com/${AZURE_TENANT_ID}/oauth2/v2.0/token`,
+      `https://login.microsoftonline.com/${AZURE_AUTHORITY}/oauth2/v2.0/token`,
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -181,10 +220,17 @@ export const microsoftCallback = async (req: Request, res: Response) => {
 
     const tokenData = await tokenRes.json() as any;
 
-    // Décoder l'id_token pour obtenir l'email (pas besoin de vérifier la signature côté serveur)
+    // id_token reçu directement de Microsoft (échange serveur à serveur, avec le
+    // secret) : sa signature n'a pas à être revérifiée, mais on contrôle qu'il
+    // est émis POUR notre appli et par un annuaire AUTORISÉ.
     const idPayload = JSON.parse(
       Buffer.from(tokenData.id_token.split('.')[1], 'base64url').toString()
     );
+    const tid = String(idPayload.tid || '').toLowerCase();
+    if (idPayload.aud !== AZURE_CLIENT_ID || !AZURE_ALLOWED_TENANTS.includes(tid)) {
+      console.warn('SSO refusé : annuaire non autorisé', { tid });
+      return res.redirect(`${FRONTEND_URL}/auth-callback?error=unauthorized`);
+    }
     const email = idPayload.email || idPayload.preferred_username;
 
     if (!email) {

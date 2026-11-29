@@ -28,6 +28,7 @@ export default function AuthCallback() {
         no_email:              "Impossible de récupérer votre email Microsoft",
         unauthorized:          "Votre compte n'est pas autorisé à accéder à cette application",
         server_error:          "Erreur serveur lors de la connexion",
+        sso_non_configure:     "La connexion Microsoft n'est pas encore activée",
       }
       toast.error(messages[error || ''] || 'Erreur de connexion Microsoft')
       navigate('/login', { replace: true })
