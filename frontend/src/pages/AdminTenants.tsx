@@ -5,6 +5,7 @@ import toast from 'react-hot-toast'
 import { tenantsAPI, adminAPI } from '../services/api'
 import { useRole } from '../hooks/useRole'
 import PennylaneClients from '../components/PennylaneClients'
+import ClientsPilot from '../components/ClientsPilot'
 import { Landmark, Users, Building2, Lock, Plus, Download } from 'lucide-react'
 import { PageHeader, KpiTile, EmptyState, Spinner, fmtNombre } from '../components/ui'
 
@@ -63,6 +64,7 @@ export default function AdminTenants() {
   const [withAdmin, setWithAdmin]       = useState(true)
   const [loading, setLoading]           = useState(false)
   const [showPennylane, setShowPennylane] = useState(false)
+  const [showPilot, setShowPilot] = useState(false)
 
   const { data: tenants = [], isLoading } = useQuery<Tenant[]>({
     queryKey: ['tenants'],
@@ -162,6 +164,9 @@ export default function AdminTenants() {
         title="Gestion des clients"
         subtitle={`${fmtNombre(tenants.length)} client(s), isolation multi-client`}
         actions={<>
+          <button onClick={() => setShowPilot(true)} className="btn-secondary">
+            <Download size={16} strokeWidth={1.5} aria-hidden /> Importer un client du cabinet
+          </button>
           <button onClick={() => setShowPennylane(true)} className="btn-secondary">
             <Download size={16} strokeWidth={1.5} aria-hidden /> Importer depuis Pennylane
           </button>
@@ -235,6 +240,7 @@ export default function AdminTenants() {
         )}
       </div>
 
+      <ClientsPilot open={showPilot} onClose={() => setShowPilot(false)} />
       <PennylaneClients open={showPennylane} onClose={() => setShowPennylane(false)} tenants={tenants} />
 
       {/* Modal create / edit */}

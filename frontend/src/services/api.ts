@@ -257,6 +257,14 @@ export const pennylaneCabinetAPI = {
     api.post('/pennylane-cabinet/rattacher', data),
 }
 
+// Base clients du cabinet lue dans akili-pilot (superadmin)
+export const pilotClientsAPI = {
+  getClients:  () => api.get('/pilot-clients'),
+  getSocietes: (clientId: string) => api.get(`/pilot-clients/${encodeURIComponent(clientId)}/societes`),
+  importer:    (clientId: string, societes: string[]) =>
+    api.post(`/pilot-clients/${encodeURIComponent(clientId)}/importer`, { societes }),
+}
+
 export default api
 
 // État locatif lot par lot à une date (onglet « État locatif »)

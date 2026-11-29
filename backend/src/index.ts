@@ -34,6 +34,7 @@ import notificationsRoutes from './routes/notifications.routes';
 import portailRoutes from './routes/portail.routes';
 import importGlobalRoutes from './routes/import_global.routes';
 import pennylaneCabinetRoutes from './routes/pennylane-cabinet.routes';
+import pilotClientsRoutes from './routes/pilot-clients.routes';
 
 // Configuration
 dotenv.config();
@@ -109,6 +110,7 @@ app.use('/api/notifications',    notificationsRoutes);
 app.use('/api/portail',          portailRoutes);
 app.use('/api/import/global',    importGlobalRoutes);
 app.use('/api/pennylane-cabinet', pennylaneCabinetRoutes);
+app.use('/api/pilot-clients', pilotClientsRoutes);
 
 // Health check
 app.get('/health', async (req: Request, res: Response) => {

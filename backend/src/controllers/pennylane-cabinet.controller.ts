@@ -4,6 +4,7 @@ import { AuthRequest } from '../middleware/auth.middleware';
 import {
   ErreurPennylaneCabinet,
   SciExistante,
+  SocieteCabinet,
   adresseComplete,
   analyserBalance,
   detecterParIdentite,
@@ -25,7 +26,7 @@ export const superadminSeulement = (req: AuthRequest, res: Response, next: NextF
 
 // Jamais de 401 vers le front : son intercepteur déconnecterait l'utilisateur.
 // Un refus de Pennylane devient donc 502 (passerelle), un jeton absent 503.
-function repondreErreur(res: Response, e: unknown, contexte: string) {
+export function repondreErreur(res: Response, e: unknown, contexte: string) {
   if (e instanceof ErreurPennylaneCabinet) {
     const status = e.code === 'JETON_ABSENT' ? 503 : e.code === 'DEBIT' ? 429 : 502;
     return res.status(status).json({ error: e.message, code: e.code });
@@ -34,7 +35,7 @@ function repondreErreur(res: Response, e: unknown, contexte: string) {
   return res.status(500).json({ error: 'Erreur serveur' });
 }
 
-async function scisConnues(): Promise<SciExistante[]> {
+export async function scisConnues(): Promise<SciExistante[]> {
   const r = await pool.query<SciExistante>(
     `SELECT s.id, s.code, s.name, s.siret, s.tenant_id, t.name AS tenant_name, s.pennylane_company_id
        FROM sci s LEFT JOIN tenants t ON t.id = s.tenant_id
@@ -114,10 +115,58 @@ export const rattacher = async (req: AuthRequest, res: Response) => {
   try {
     // Pennylane d'abord (aucune donnée du front n'est crue pour le nom/SIREN/adresse)
     const catalogue = await societesCabinet();
+    await executerRattachement(req, res, ids, catalogue,
+      { tenantId: tenantIdBrut ? Number(tenantIdBrut) : undefined, nouveauNom }, 'pennylane_cabinet');
+  } catch (e) {
+    repondreErreur(res, e, 'rattacher');
+  }
+};
 
+// Clé d'une société sans identifiant Pennylane (sociétés venues d'akili-pilot) :
+// elle sert au plan de rattachement, jamais stockée dans sci.pennylane_company_id.
+export const PREFIXE_SANS_PENNYLANE = 'pilot:';
+
+export interface ChoixClient {
+  tenantId?: number;
+  nouveauNom?: string;
+  // Client akili-pilot d'origine : le tenant y est lié (tenants.pilot_client_id).
+  pilotClient?: { id: string; nom: string };
+}
+
+// Crée / retrouve le client cible puis rattache chaque société du catalogue
+// (idempotent, une société par point de reprise). Envoie la réponse.
+export async function executerRattachement(
+  req: AuthRequest, res: Response, ids: string[], catalogue: SocieteCabinet[],
+  choix: ChoixClient, source: string,
+) {
     // 1. Client cible
     let tenant: { id: number; name: string; cree: boolean };
-    if (tenantIdBrut) {
+    const tenantIdBrut = choix.tenantId;
+    const nouveauNom = choix.nouveauNom ?? '';
+    if (choix.pilotClient) {
+      const pc = choix.pilotClient;
+      const lie = await pool.query('SELECT id, name FROM tenants WHERE pilot_client_id = $1', [pc.id]);
+      if (lie.rows.length) {
+        tenant = { ...lie.rows[0], cree: false };
+      } else {
+        const slug = slugifier(pc.nom) || `client-${pc.id.slice(0, 8)}`;
+        const exist = await pool.query('SELECT id, name, pilot_client_id FROM tenants WHERE slug = $1', [slug]);
+        if (exist.rows.length && !exist.rows[0].pilot_client_id) {
+          await pool.query('UPDATE tenants SET pilot_client_id = $1 WHERE id = $2', [pc.id, exist.rows[0].id]);
+          tenant = { id: exist.rows[0].id, name: exist.rows[0].name, cree: false };
+        } else {
+          const slugLibre = exist.rows.length ? `${slug}-${pc.id.slice(0, 6).toLowerCase()}` : slug;
+          const ins = await pool.query(
+            'INSERT INTO tenants (name, slug, pilot_client_id) VALUES ($1, $2, $3) RETURNING id, name',
+            [pc.nom, slugLibre, pc.id]);
+          tenant = { ...ins.rows[0], cree: true };
+          await pool.query(
+            `INSERT INTO audit_logs (user_id, action, entity_type, entity_id, details) VALUES ($1, 'create', 'tenant', $2, $3)`,
+            [req.user!.id, tenant.id, JSON.stringify({ source, name: pc.nom, slug: slugLibre, pilot_client_id: pc.id })]
+          );
+        }
+      }
+    } else if (tenantIdBrut) {
       const r = await pool.query('SELECT id, name FROM tenants WHERE id = $1', [Number(tenantIdBrut)]);
       if (!r.rows.length) return res.status(404).json({ error: 'Client introuvable' });
       tenant = { ...r.rows[0], cree: false };
@@ -132,7 +181,7 @@ export const rattacher = async (req: AuthRequest, res: Response) => {
         tenant = { ...ins.rows[0], cree: true };
         await pool.query(
           `INSERT INTO audit_logs (user_id, action, entity_type, entity_id, details) VALUES ($1, 'create', 'tenant', $2, $3)`,
-          [req.user!.id, tenant.id, JSON.stringify({ source: 'pennylane_cabinet', name: nouveauNom, slug })]
+          [req.user!.id, tenant.id, JSON.stringify({ source, name: nouveauNom, slug })]
         );
       }
     }
@@ -161,27 +210,28 @@ export const rattacher = async (req: AuthRequest, res: Response) => {
       await pool.query(`SAVEPOINT ${sp}`);
       try {
         if (d.action === 'deja_rattachee') {
-          if (d.lierPennylane) {
+          const lier = d.lierPennylane && !!idPennylane(d.societe.pennylaneId);
+          if (lier) {
             await pool.query('UPDATE sci SET pennylane_company_id = $1 WHERE id = $2', [d.societe.pennylaneId, d.sci.id]);
             await pool.query(
               `INSERT INTO audit_logs (user_id, action, entity_type, entity_id, details) VALUES ($1, 'update', 'sci', $2, $3)`,
-              [req.user!.id, d.sci.id, JSON.stringify({ source: 'pennylane_cabinet', pennylane_company_id: d.societe.pennylaneId })]
+              [req.user!.id, d.sci.id, JSON.stringify({ source, pennylane_company_id: d.societe.pennylaneId })]
             );
           }
           resultats.push({ ...base, statut: 'deja_rattachee', sci_id: d.sci.id, sci_code: d.sci.code,
-            message: d.lierPennylane ? 'Déjà présente (SIREN identique), liée à Pennylane' : 'Déjà présente' });
+            message: lier ? 'Déjà présente (SIREN identique), liée à Pennylane' : 'Déjà présente' });
         } else {
           const code = genererCode(d.societe.nom, codesPris);
           const siret = d.societe.siret ?? d.societe.siren;
           const ins = await pool.query(
             `INSERT INTO sci (code, name, siret, address, tenant_id, pennylane_company_id)
              VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
-            [code, d.societe.nom.slice(0, 255), siret, adresseComplete(d.societe), tenant.id, d.societe.pennylaneId]
+            [code, d.societe.nom.slice(0, 255), siret, adresseComplete(d.societe), tenant.id, idPennylane(d.societe.pennylaneId)]
           );
           const sciId = ins.rows[0].id;
           await pool.query(
             `INSERT INTO audit_logs (user_id, action, entity_type, entity_id, details) VALUES ($1, 'create', 'sci', $2, $3)`,
-            [req.user!.id, sciId, JSON.stringify({ source: 'pennylane_cabinet', pennylane_company_id: d.societe.pennylaneId, tenant_id: tenant.id, code, siret })]
+            [req.user!.id, sciId, JSON.stringify({ source, pennylane_company_id: idPennylane(d.societe.pennylaneId), tenant_id: tenant.id, code, siret })]
           );
           resultats.push({ ...base, statut: 'creee', sci_id: sciId, sci_code: code, message: `SCI ${code} créée` });
         }
@@ -195,7 +245,6 @@ export const rattacher = async (req: AuthRequest, res: Response) => {
     }
 
     res.json({ tenant, resultats });
-  } catch (e) {
-    repondreErreur(res, e, 'rattacher');
-  }
-};
+}
+
+const idPennylane = (cle: string) => (cle.startsWith(PREFIXE_SANS_PENNYLANE) ? null : cle);
