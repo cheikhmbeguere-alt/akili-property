@@ -29,6 +29,7 @@ import chargesReellesRoutes from './routes/charges_reelles.routes';
 import notificationsRoutes from './routes/notifications.routes';
 import portailRoutes from './routes/portail.routes';
 import importGlobalRoutes from './routes/import_global.routes';
+import pennylaneCabinetRoutes from './routes/pennylane-cabinet.routes';
 
 // Configuration
 dotenv.config();
@@ -94,6 +95,7 @@ app.use('/api/charges-reelles',  chargesReellesRoutes);
 app.use('/api/notifications',    notificationsRoutes);
 app.use('/api/portail',          portailRoutes);
 app.use('/api/import/global',    importGlobalRoutes);
+app.use('/api/pennylane-cabinet', pennylaneCabinetRoutes);
 
 // Health check
 app.get('/health', async (req: Request, res: Response) => {
