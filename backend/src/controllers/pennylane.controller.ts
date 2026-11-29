@@ -4,24 +4,43 @@ import { AuthRequest } from '../middleware/auth.middleware';
 
 const PENNYLANE_BASE = 'https://app.pennylane.com/api/external/v2';
 
-// ─── Helper : récupérer le token d'une SCI ───────────────────────────────────
-async function getToken(sciId: number): Promise<string | null> {
-  const r = await pool.query(
-    `SELECT pennylane_api_token FROM sci WHERE id = $1`, [sciId]
-  );
-  return r.rows[0]?.pennylane_api_token || null;
+// ─── Accès Pennylane d'une SCI ───────────────────────────────────────────────
+// 1. Jeton propre à la SCI (ancien mode, saisi à la main) s'il existe ;
+// 2. sinon jeton CABINET (PENNYLANE_FIRM_TOKEN) + en-tête X-Company-Id, pour
+//    toute SCI liée à sa société Pennylane (import cabinet / akili-pilot).
+// La lecture de la SCI passe par la RLS : pas d'accès à une SCI non autorisée.
+interface AccesPennylane { token: string; companyId: string | null }
+
+function accesDepuis(row: { pennylane_api_token?: string | null; pennylane_company_id?: string | null }): AccesPennylane | null {
+  if (row.pennylane_api_token) return { token: row.pennylane_api_token, companyId: null };
+  const cabinet = process.env.PENNYLANE_FIRM_TOKEN?.trim();
+  if (cabinet && row.pennylane_company_id) return { token: cabinet, companyId: String(row.pennylane_company_id) };
+  return null;
 }
 
-function pennylaneHeaders(token: string) {
+async function getToken(sciId: number): Promise<AccesPennylane | null> {
+  const r = await pool.query(
+    `SELECT pennylane_api_token, pennylane_company_id FROM sci WHERE id = $1`, [sciId]
+  );
+  return r.rows[0] ? accesDepuis(r.rows[0]) : null;
+}
+
+function pennylaneHeaders(acces: string | AccesPennylane): Record<string, string> {
+  const a = typeof acces === 'string' ? { token: acces, companyId: null } : acces;
   return {
-    'Authorization': `Bearer ${token}`,
+    'Authorization': `Bearer ${a.token}`,
     'Content-Type': 'application/json',
     'Accept': 'application/json',
+    ...(a.companyId ? { 'X-Company-Id': a.companyId } : {}),
   };
 }
 
+// Filtre de date au format Pennylane v2 (JSON) ; l'ancien filter[date][gte] est refusé (400).
+const filtreDepuis = (date: string) =>
+  encodeURIComponent(JSON.stringify([{ field: 'date', operator: 'gteq', value: date }]));
+
 // ─── Helper : tester le token ─────────────────────────────────────────────────
-async function testToken(token: string): Promise<{ ok: boolean; status?: number }> {
+async function testToken(token: string | AccesPennylane): Promise<{ ok: boolean; status?: number }> {
   const r = await fetch(`${PENNYLANE_BASE}/transactions?limit=1`, {
     headers: pennylaneHeaders(token),
   });
@@ -41,14 +60,16 @@ export const getTokenStatus = async (req: AuthRequest, res: Response) => {
     const sciId = parseSciId(req);
     if (!sciId) return res.status(400).json({ error: 'sci_id requis' });
 
-    const sciRow = await pool.query(`SELECT name, pennylane_api_token FROM sci WHERE id = $1`, [sciId]);
+    const sciRow = await pool.query(`SELECT name, pennylane_api_token, pennylane_company_id FROM sci WHERE id = $1`, [sciId]);
     if (!sciRow.rows.length) return res.status(404).json({ error: 'SCI introuvable' });
 
-    const { name: sciName, pennylane_api_token: token } = sciRow.rows[0];
+    const { name: sciName } = sciRow.rows[0];
+    const token = accesDepuis(sciRow.rows[0]);
     if (!token) return res.json({ configured: false, sci_name: sciName });
 
     const { ok, status } = await testToken(token);
-    if (ok) return res.json({ configured: true, sci_name: sciName });
+    // mode 'cabinet' : aucun jeton à saisir, la connexion du cabinet suffit
+    if (ok) return res.json({ configured: true, sci_name: sciName, mode: token.companyId ? 'cabinet' : 'sci' });
     return res.json({ configured: true, error: `Token expiré ou invalide (HTTP ${status})` });
   } catch (err: any) {
     res.status(500).json({ error: err.message });
@@ -306,17 +327,19 @@ export const importBatch = async (req: AuthRequest, res: Response) => {
 export const getTreasury = async (req: AuthRequest, res: Response) => {
   try {
     const scis = await pool.query(`
-      SELECT id, name, pennylane_api_token
+      SELECT id, name, pennylane_api_token, pennylane_company_id
       FROM sci
       WHERE pennylane_api_token IS NOT NULL
+         OR (pennylane_company_id IS NOT NULL AND $1::boolean)
       ORDER BY name
-    `);
+    `, [Boolean(process.env.PENNYLANE_FIRM_TOKEN?.trim())]);
 
     const results = await Promise.all(scis.rows.map(async (sci: any) => {
+      const acces = accesDepuis(sci)!;
       try {
         // 1. Récupérer les comptes bancaires
         const accountsRes = await fetch(`${PENNYLANE_BASE}/bank_accounts`, {
-          headers: pennylaneHeaders(sci.pennylane_api_token),
+          headers: pennylaneHeaders(acces),
         });
 
         if (!accountsRes.ok) {
@@ -331,15 +354,23 @@ export const getTreasury = async (req: AuthRequest, res: Response) => {
         dateFrom.setDate(dateFrom.getDate() - 90);
         const dateFromStr = dateFrom.toISOString().split('T')[0];
 
-        const txRes = await fetch(
-          `${PENNYLANE_BASE}/transactions?limit=500&filter[date][gte]=${dateFromStr}`,
-          { headers: pennylaneHeaders(sci.pennylane_api_token) }
-        );
+        // Pagination par curseur (100 par page, 20 pages au plus)
+        const transactions: any[] = [];
+        let curseur: string | null = null;
+        for (let page = 0; page < 20; page++) {
+          const txRes = await fetch(
+            `${PENNYLANE_BASE}/transactions?limit=100&filter=${filtreDepuis(dateFromStr)}${curseur ? `&cursor=${encodeURIComponent(curseur)}` : ''}`,
+            { headers: pennylaneHeaders(acces) }
+          );
+          if (!txRes.ok) break;
+          const txData = await txRes.json() as any;
+          transactions.push(...(txData.items || []));
+          if (!txData.has_more || !txData.next_cursor) break;
+          curseur = txData.next_cursor;
+        }
 
         let monthlyFlow: Record<string, { income: number; expenses: number }> = {};
-        if (txRes.ok) {
-          const txData = await txRes.json() as any;
-          const transactions = txData.items || [];
+        {
 
           for (const tx of transactions) {
             const month = (tx.date || '').substring(0, 7); // YYYY-MM

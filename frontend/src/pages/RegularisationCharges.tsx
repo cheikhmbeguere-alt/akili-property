@@ -509,12 +509,14 @@ function PennylaneTab({ immeubles, refetch }: { immeubles: any[], refetch: () =>
           {tokenStatus?.configured && (
             <div className="flex items-center gap-3">
               <span className="badge-actif gap-1">
-                <CheckCircle2 size={12} strokeWidth={1.5} aria-hidden /> Connecté — {tokenStatus.sci_name}
+                <CheckCircle2 size={12} strokeWidth={1.5} aria-hidden /> Connecté — {tokenStatus.sci_name}{tokenStatus.mode === 'cabinet' ? ' (via le cabinet)' : ''}
               </span>
-              <button onClick={handleDeleteToken}
-                className="btn-danger text-xs">
-                Déconnecter
-              </button>
+              {tokenStatus.mode !== 'cabinet' && (
+                <button onClick={handleDeleteToken}
+                  className="btn-danger text-xs">
+                  Déconnecter
+                </button>
+              )}
             </div>
           )}
         </div>

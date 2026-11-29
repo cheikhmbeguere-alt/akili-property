@@ -297,7 +297,7 @@ function PennylaneTab({ onImported }: { onImported: () => void }) {
             <div className="flex items-center gap-2 px-3 py-1.5 rounded-sm" style={{ backgroundColor: '#E3F1E8' }}>
               <div className="w-2 h-2 rounded-full" style={{ backgroundColor: '#2E7D4F' }} />
               <span className="text-xs font-semibold" style={{ color: '#2E7D4F' }}>
-                Pennylane — {status.sci_name}
+                Pennylane — {status.sci_name}{status.mode === 'cabinet' ? ' (via le cabinet)' : ''}
               </span>
             </div>
             <button onClick={() => { setSelectedSciId(null); setTransactions([]); setCursorHistory([]) }}
@@ -310,10 +310,12 @@ function PennylaneTab({ onImported }: { onImported: () => void }) {
               className="btn-ghost" title="Actualiser" aria-label="Actualiser">
               <RefreshCw size={16} strokeWidth={1.5} aria-hidden />
             </button>
-            <button onClick={handleDisconnect}
-              className="btn-danger text-xs px-2">
-              Déconnecter
-            </button>
+            {status.mode !== 'cabinet' && (
+              <button onClick={handleDisconnect}
+                className="btn-danger text-xs px-2">
+                Déconnecter
+              </button>
+            )}
           </div>
         </div>
         {selectedIds.size > 0 && (
