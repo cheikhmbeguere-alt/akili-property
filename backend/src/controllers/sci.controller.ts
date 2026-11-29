@@ -70,12 +70,26 @@ export const createSCI = async (req: AuthRequest, res: Response) => {
       ? (tenant_id ?? null)
       : (req.user!.tenantId ?? null);
 
-    const result = await pool.query(
-      `INSERT INTO sci (code, name, siret, address, tva_number, tenant_id)
-       VALUES ($1, $2, $3, $4, $5, $6)
-       RETURNING *`,
-      [code, name, siret, address, tva_number, assignedTenantId]
+    // Un éditeur ne voit que les SCI de user_sci_permissions : sans permission,
+    // la SCI qu'il crée lui serait invisible (et RETURNING * refusé par la RLS).
+    // On réserve l'id, on insère SANS RETURNING, on donne la permission au
+    // créateur, puis on relit. Tout se passe dans la transaction de la requête.
+    const { rows: [{ id: newId }] } = await pool.query(
+      `SELECT nextval(pg_get_serial_sequence('sci', 'id'))::int AS id`
     );
+    await pool.query(
+      `INSERT INTO sci (id, code, name, siret, address, tva_number, tenant_id)
+       VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+      [newId, code, name, siret, address, tva_number, assignedTenantId]
+    );
+    if (req.user!.role === 'editor' || req.user!.role === 'viewer') {
+      await pool.query(
+        `INSERT INTO user_sci_permissions (user_id, sci_id) VALUES ($1, $2)
+         ON CONFLICT (user_id, sci_id) DO NOTHING`,
+        [req.user!.id, newId]
+      );
+    }
+    const result = await pool.query('SELECT * FROM sci WHERE id = $1', [newId]);
 
     // Log de l'activité
     await pool.query(
