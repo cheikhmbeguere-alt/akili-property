@@ -206,6 +206,13 @@ export const adminAPI = {
     api.get('/admin/audit-logs', { params }),
 }
 
+// Logo d'un client (tenant) : lecture pour ses utilisateurs, écriture superadmin
+export const clientLogosAPI = {
+  get:    (id: number)                 => api.get(`/client-logos/${id}`, { responseType: 'blob' }),
+  put:    (id: number, data: string)   => api.put(`/client-logos/${id}`, { data }),
+  remove: (id: number)                 => api.delete(`/client-logos/${id}`),
+}
+
 export const tenantsAPI = {
   getAll:    ()                        => api.get('/tenants'),
   create:    (data: { name: string; slug: string }) => api.post('/tenants', data),

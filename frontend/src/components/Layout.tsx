@@ -5,6 +5,7 @@ import { useRole } from '../hooks/useRole'
 import { authAPI, tenantsAPI } from '../services/api'
 import { useQuery } from '@tanstack/react-query'
 import { useSci } from '../context/SciContext'
+import { useLogoClient } from '../hooks/useLogoClient'
 import toast from 'react-hot-toast'
 import {
   LayoutDashboard, Building2, CreditCard, Lock, Scale, AlertTriangle, TrendingUp, Bell,
@@ -132,6 +133,10 @@ export default function Layout({ children }: { children: React.ReactNode }) {
     enabled: isSuperAdmin,
     staleTime: 5 * 60_000,
   })
+  // Logo du client affiché : celui choisi dans le filtre (superadmin), sinon le sien
+  const clientAffiche = isSuperAdmin ? selectedClientId : (user?.tenantId ?? null)
+  const clientInfo = clients.find((c: any) => c.id === clientAffiche)
+  const logoClient = useLogoClient(clientAffiche, clientInfo?.logo_maj ?? null)
 
   const isActive = (path: string) => location.pathname === path
 
@@ -181,6 +186,13 @@ export default function Layout({ children }: { children: React.ReactNode }) {
         <Link to="/" className="flex flex-col gap-1.5 no-underline" onClick={() => setSidebarOpen(false)}>
           <AkiliLogo height={28} />
         </Link>
+        {/* Logo du client : se tait s'il n'y en a pas */}
+        {logoClient && (
+          <div className="mt-3 flex items-center gap-2 border-t border-neutral-100 pt-3">
+            <img src={logoClient} alt={clientInfo?.name ? `Logo ${clientInfo.name}` : 'Logo du client'}
+              className="max-h-10 max-w-[140px] object-contain" />
+          </div>
+        )}
 
         {/* Sélecteur de client (superadmin) */}
         {isSuperAdmin && clients.filter((c: any) => Number(c.nb_sci) > 0).length > 1 && (

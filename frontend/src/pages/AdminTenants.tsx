@@ -2,7 +2,8 @@ import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
 import toast from 'react-hot-toast'
-import { tenantsAPI, adminAPI } from '../services/api'
+import { tenantsAPI, adminAPI, clientLogosAPI } from '../services/api'
+import { useLogoClient } from '../hooks/useLogoClient'
 import { useRole } from '../hooks/useRole'
 import PennylaneClients from '../components/PennylaneClients'
 import ClientsPilot from '../components/ClientsPilot'
@@ -18,6 +19,43 @@ interface Tenant {
   nb_users: number
   nb_sci: number
   created_at: string
+  logo_present?: boolean
+  logo_maj?: string | null
+}
+
+// Vignette du logo du client, ou son initiale s'il n'en a pas
+function LogoClient({ tenant }: { tenant: Tenant }) {
+  const url = useLogoClient(tenant.logo_present ? tenant.id : null, tenant.logo_maj ?? null)
+  return url
+    ? <img src={url} alt={`Logo ${tenant.name}`} className="h-8 w-8 shrink-0 rounded-sm object-contain" />
+    : <div className="w-8 h-8 rounded-full flex items-center justify-center text-white text-xs font-semibold flex-shrink-0 bg-black font-heading">{tenant.name.charAt(0).toUpperCase()}</div>
+}
+
+// Téléverser (PNG, JPEG, WebP ; 1 Mo au plus) ou retirer le logo d'un client
+function ChoixLogo({ tenant, onDone }: { tenant: Tenant; onDone: () => void }) {
+  const choisir = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const f = e.target.files?.[0]
+    e.target.value = ''
+    if (!f) return
+    if (f.size > 1_000_000) { toast.error('Logo trop lourd (1 Mo au plus)'); return }
+    const lecteur = new FileReader()
+    lecteur.onload = async () => {
+      try { await clientLogosAPI.put(tenant.id, String(lecteur.result)); toast.success('Logo enregistré'); onDone() }
+      catch (err: any) { toast.error(err?.response?.data?.error || 'Logo refusé') }
+    }
+    lecteur.readAsDataURL(f)
+  }
+  return (
+    <>
+      <label className="link-gold cursor-pointer text-sm font-sans">
+        {tenant.logo_present ? 'Changer le logo' : 'Ajouter un logo'}
+        <input type="file" accept="image/png,image/jpeg,image/webp" className="sr-only" onChange={choisir} />
+      </label>
+      {tenant.logo_present && (
+        <button className="btn-ghost text-sm font-sans" onClick={async () => { await clientLogosAPI.remove(tenant.id); onDone() }}>Retirer</button>
+      )}
+    </>
+  )
 }
 
 interface TenantForm {
@@ -204,9 +242,7 @@ export default function AdminTenants() {
                   <tr key={t.id} className="table-row-hover">
                     <td>
                       <div className="flex items-center gap-2">
-                        <div className="w-8 h-8 rounded-full flex items-center justify-center text-white text-xs font-semibold flex-shrink-0 bg-black font-heading">
-                          {t.name.charAt(0).toUpperCase()}
-                        </div>
+                        <LogoClient tenant={t} />
                         <span className="font-medium text-neutral-900">{t.name}</span>
                       </div>
                     </td>
@@ -227,6 +263,7 @@ export default function AdminTenants() {
                     <td>
                       <div className="flex items-center gap-3">
                         <button onClick={() => openEdit(t)} className="link-gold text-sm font-sans">Modifier</button>
+                        <ChoixLogo tenant={t} onDone={() => queryClient.invalidateQueries()} />
                         {t.is_active
                           ? <button onClick={() => toggleActive(t)} className="btn-danger font-sans">Désactiver</button>
                           : <button onClick={() => toggleActive(t)} className="btn-ghost font-sans">Activer</button>}

@@ -35,6 +35,7 @@ import portailRoutes from './routes/portail.routes';
 import importGlobalRoutes from './routes/import_global.routes';
 import pennylaneCabinetRoutes from './routes/pennylane-cabinet.routes';
 import cadastreRoutes from './routes/cadastre.routes';
+import logosClientsRoutes from './routes/logos-clients.routes';
 import pilotClientsRoutes from './routes/pilot-clients.routes';
 import consoleRoutes from './console/routes';
 
@@ -104,6 +105,7 @@ app.use(['/api/auth/login', '/api/portail/login'], limiteConnexion);
 app.use('/api/', limiter);
 
 // Body parser
+app.use('/api/client-logos', logosClientsRoutes); // corps jusqu'à 2 Mo, avant le json global
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
