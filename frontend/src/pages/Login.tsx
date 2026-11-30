@@ -46,10 +46,9 @@ export default function Login() {
       {/* Panneau droit : formulaire */}
       <div className="flex-1 flex items-center justify-center p-8">
         <div className="w-full max-w-sm">
-          {/* Logo mobile */}
-          <div className="flex items-end gap-2 mb-10 lg:hidden">
-            <img src="/brand/akili-logo-couleur.svg" alt="AKILI" style={{ height: 28, width: 'auto' }} />
-            <span className="text-xs font-semibold uppercase font-heading text-neutral-500" style={{ letterSpacing: '0.18em' }}>Property</span>
+          {/* Logo AKILI PROPERTY (fond clair) */}
+          <div className="mb-10">
+            <img src="/brand/akili-property-logo.png" alt="AKILI Property" style={{ height: 34, width: 'auto', maxWidth: '100%' }} />
           </div>
 
           <div className="mb-8">

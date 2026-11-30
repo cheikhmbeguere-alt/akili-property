@@ -13,8 +13,9 @@ import {
 } from 'lucide-react'
 
 // ─── Logo officiel (charte AKILI, fichier non recomposé) ─────────────────────
+// Logo AKILI PROPERTY (fichier fourni, recadré sans retouche) : fond clair uniquement
 function AkiliLogo({ height = 28 }: { height?: number }) {
-  return <img src="/brand/akili-logo-couleur.svg" alt="AKILI" style={{ height, width: 'auto' }} />
+  return <img src="/brand/akili-property-logo.png" alt="AKILI Property" style={{ height, width: 'auto', maxWidth: '100%' }} />
 }
 
 // ─── Modal changement de mot de passe ─────────────────────────────────────────
@@ -178,11 +179,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
       {/* Logo */}
       <div className="flex flex-col px-5 pt-5 pb-4 border-b border-neutral-200">
         <Link to="/" className="flex flex-col gap-1.5 no-underline" onClick={() => setSidebarOpen(false)}>
-          <AkiliLogo height={22} />
-          <span className="text-[10px] font-semibold uppercase font-heading text-neutral-500"
-            style={{ letterSpacing: '0.18em', marginLeft: '1px' }}>
-            Property
-          </span>
+          <AkiliLogo height={28} />
         </Link>
 
         {/* Sélecteur de client (superadmin) */}
