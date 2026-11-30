@@ -1,6 +1,11 @@
+import { lazy, Suspense } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
-import { sciAPI, immeublesAPI, lotsAPI, locatairesAPI, bauxAPI, impayesAPI, pennylaneAPI } from '../services/api'
+import { sciAPI, immeublesAPI, lotsAPI, locatairesAPI, bauxAPI, impayesAPI, pennylaneAPI, reportsAPI } from '../services/api'
+import type { ImmeubleCarte } from '../components/Patrimoine3D'
+
+// three.js est lourd : la carte 3D se charge à part, après le reste de l'accueil
+const Patrimoine3D = lazy(() => import('../components/Patrimoine3D'))
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell, Legend } from 'recharts'
 import { differenceInDays, addMonths } from 'date-fns'
 import { Wallet, Gauge, FileSignature, Users, Building2, CreditCard, AlertTriangle, Receipt, ArrowRight } from 'lucide-react'
@@ -21,6 +26,12 @@ export default function Dashboard() {
     queryKey: ['impayes-report'],
     queryFn: async () => (await impayesAPI.getReport()).data,
     staleTime: 60_000,
+  })
+  const { data: patrimoine } = useQuery<{ immeubles: ImmeubleCarte[] }>({
+    queryKey: ['patrimoine'],
+    queryFn: async () => (await reportsAPI.getPatrimoine()).data,
+    staleTime: 5 * 60_000,
+    retry: false,
   })
   const { data: treasuryData, isLoading: treasuryLoading, error: treasuryError } = useQuery({
     queryKey: ['treasury'],
@@ -134,6 +145,13 @@ export default function Dashboard() {
   return (
     <div>
       <PageHeader title="Tableau de bord" subtitle="Vue d'ensemble de votre patrimoine immobilier" />
+
+      {/* Carte 3D du patrimoine : se tait tant qu'aucun immeuble n'est localisé */}
+      {(patrimoine?.immeubles?.length ?? 0) > 0 && (
+        <Suspense fallback={<div className="mb-6 h-[460px] rounded-[4px] bg-black md:h-[520px]" />}>
+          <Patrimoine3D immeubles={patrimoine!.immeubles} />
+        </Suspense>
+      )}
 
       {/* Indicateurs */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">

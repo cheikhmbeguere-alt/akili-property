@@ -221,6 +221,8 @@ export const chargesReellesAPI = {
 
 export const reportsAPI = {
   getEtatLocatif: () => api.get('/reports/etat-locatif'),
+  // Immeubles avec position et état locatif, pour la carte 3D de l'accueil
+  getPatrimoine: () => api.get('/reports/patrimoine'),
   getCompteRenduGestion: (params?: any) => api.get('/reports/compte-rendu-gestion', { params }),
   getVacance: () => api.get('/reports/vacance'),
   exportCRG: async (params: {

@@ -170,7 +170,11 @@ export const updateImmeuble = async (req: AuthRequest, res: Response) => {
            city = COALESCE($4, city),
            postal_code = COALESCE($5, postal_code),
            total_surface = COALESCE($6, total_surface),
-           construction_year = COALESCE($7, construction_year)
+           construction_year = COALESCE($7, construction_year),
+           -- Adresse modifiée : la position sera recalculée (carte de l'accueil)
+           latitude   = CASE WHEN COALESCE($3, address) IS DISTINCT FROM address OR COALESCE($4, city) IS DISTINCT FROM city OR COALESCE($5, postal_code) IS DISTINCT FROM postal_code THEN NULL ELSE latitude END,
+           longitude  = CASE WHEN COALESCE($3, address) IS DISTINCT FROM address OR COALESCE($4, city) IS DISTINCT FROM city OR COALESCE($5, postal_code) IS DISTINCT FROM postal_code THEN NULL ELSE longitude END,
+           geocode_at = CASE WHEN COALESCE($3, address) IS DISTINCT FROM address OR COALESCE($4, city) IS DISTINCT FROM city OR COALESCE($5, postal_code) IS DISTINCT FROM postal_code THEN NULL ELSE geocode_at END
        WHERE id = $8
        RETURNING *`,
       [code, name, address, city, postal_code, total_surface, construction_year, id]
