@@ -31,8 +31,9 @@ export const exportEtatLocatif = async (req: AuthRequest, res: Response) => {
         b.start_date,
         b.end_date,
         b.status        AS bail_status,
-        b.loyer_ht,
-        b.charges_ht,
+        -- Montants ANNUELS : le loyer d'un bail est saisi par échéance (mois, trimestre, an)
+        b.loyer_ht * (CASE b.quittancement_frequency WHEN 'trimestriel' THEN 4 WHEN 'annuel' THEN 1 ELSE 12 END) AS loyer_ht,
+        COALESCE(b.charges_ht, 0) * (CASE b.quittancement_frequency WHEN 'trimestriel' THEN 4 WHEN 'annuel' THEN 1 ELSE 12 END) AS charges_ht,
         b.tva_applicable,
         b.tva_rate,
         b.tva_on_charges,
@@ -42,11 +43,9 @@ export const exportEtatLocatif = async (req: AuthRequest, res: Response) => {
                  (SELECT MAX(ix.indexation_date) FROM indexations ix WHERE ix.bail_id = b.id)) AS last_indexation_date,
         b.budget_charges_annuel,
         b.taxe_fonciere_annuelle,
-        CASE
-          WHEN b.tva_applicable
-            THEN ROUND(b.loyer_ht * (1 + b.tva_rate / 100) + b.charges_ht, 2)
-          ELSE b.loyer_ht + b.charges_ht
-        END             AS total_ttc,
+        ROUND((b.loyer_ht * (CASE WHEN b.tva_applicable THEN 1 + COALESCE(b.tva_rate, 0) / 100 ELSE 1 END)
+             + COALESCE(b.charges_ht, 0) * (CASE WHEN b.tva_applicable AND b.tva_on_charges THEN 1 + COALESCE(b.tva_rate, 0) / 100 ELSE 1 END))
+             * (CASE b.quittancement_frequency WHEN 'trimestriel' THEN 4 WHEN 'annuel' THEN 1 ELSE 12 END), 2) AS total_ttc,
         CASE
           WHEN loc.type = 'entreprise' THEN loc.company_name
           ELSE CONCAT(loc.first_name, ' ', loc.last_name)
@@ -135,10 +134,10 @@ export const exportEtatLocatif = async (req: AuthRequest, res: Response) => {
       { key: 'bail_code',       label: 'N° de bail',      width: 13 },
       { key: 'debut_bail',      label: 'Début du bail',   width: 12 },
       { key: 'fin_bail',        label: 'Fin du bail',     width: 12 },
-      { key: 'loyer_ht',        label: 'Loyer HT (€)',    width: 13 },
-      { key: 'charges_ht',      label: 'Provisions sur charges HT (€)', width: 15 },
+      { key: 'loyer_ht',        label: 'Loyer HT / an (€)', width: 14 },
+      { key: 'charges_ht',      label: 'Provisions sur charges HT / an (€)', width: 16 },
       { key: 'tva',             label: 'TVA',             width: 8  },
-      { key: 'total_ttc',       label: 'Total TTC (€)',   width: 13 },
+      { key: 'total_ttc',       label: 'Total TTC / an (€)', width: 14 },
       { key: 'depot_garantie',  label: 'Dépôt de garantie (€)', width: 14 },
       { key: 'dg_date',         label: 'Réception du dépôt',    width: 13 },
       { key: 'derniere_index',  label: 'Dernière indexation',   width: 13 },
@@ -240,7 +239,7 @@ export const exportEtatLocatif = async (req: AuthRequest, res: Response) => {
     ws.addRow([]);
     const totaux: any[] = new Array(NB_COLS).fill('');
     totaux[0] = `Total : ${totalLots} lots, ${totalLots - lotsVacants} occupés, ${lotsVacants} vacants`;
-    totaux[16] = 'Loyers TTC';
+    totaux[16] = 'Loyers TTC / an';
     totaux[18] = totalLoyer;
     totaux[22] = totalBudget;
     totaux[23] = totalTaxe;

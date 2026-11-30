@@ -13,6 +13,8 @@ type Ligne = {
   bail_id: number | null; bail_code: string | null; type_bail: string | null; bail_status: string | null
   start_date: string | null; end_date: string | null
   loyer_ht: string | null; charges_ht: string | null; depot_garantie: string | null
+  // Montants ramenés au mois (le loyer est saisi par échéance) et périodicité
+  loyer_mensuel: string | null; charges_mensuelles: string | null; quittancement_frequency: string | null
   last_indexation_date: string | null; prochaine_indexation: string | null; prochaine_triennale: string | null
   budget_charges_annuel: string | null; taxe_fonciere_annuelle: string | null
   locataire_id: number | null; locataire_nom: string | null
@@ -91,9 +93,9 @@ export default function EtatLocatifTableau({ date, onOpenBail, onOpenLot, onGoLo
       nbLoues: loues.length,
       nbVacants: lots.length - loues.length,
       surfTot, surfLouee,
-      loyerAnnuel: loues.reduce((s, l) => s + num(l.loyer_ht) * 12, 0),
-      loyerMensuel: loues.reduce((s, l) => s + num(l.loyer_ht), 0),
-      chargesMensuelles: loues.reduce((s, l) => s + num(l.charges_ht), 0),
+      loyerAnnuel: loues.reduce((s, l) => s + num(l.loyer_mensuel) * 12, 0),
+      loyerMensuel: loues.reduce((s, l) => s + num(l.loyer_mensuel), 0),
+      chargesMensuelles: loues.reduce((s, l) => s + num(l.charges_mensuelles), 0),
       finBail, triennales, prochaineTri,
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -104,7 +106,7 @@ export default function EtatLocatifTableau({ date, onOpenBail, onOpenLot, onGoLo
   // lot est loué, un tiret signalant ce qui reste à renseigner sur le bail.
   const avecBail = lignes.some(l => l.bail_id)
   const cols = useMemo(() => ({
-    charges: lignes.some(l => num(l.charges_ht) > 0),
+    charges: lignes.some(l => num(l.charges_mensuelles) > 0),
     depot: lignes.some(l => num(l.depot_garantie) > 0),
     indexation: avecBail,
     refact: avecBail,
@@ -141,7 +143,7 @@ export default function EtatLocatifTableau({ date, onOpenBail, onOpenLot, onGoLo
     filtrees.forEach(l => {
       if (vus.has(l.lot_id)) return
       vus.add(l.lot_id)
-      loyer += num(l.loyer_ht); charges += num(l.charges_ht); depot += num(l.depot_garantie)
+      loyer += num(l.loyer_mensuel); charges += num(l.charges_mensuelles); depot += num(l.depot_garantie)
       budget += num(l.budget_charges_annuel); taxe += num(l.taxe_fonciere_annuelle)
     })
     return { loyer, charges, depot, budget, taxe }
@@ -233,8 +235,8 @@ export default function EtatLocatifTableau({ date, onOpenBail, onOpenLot, onGoLo
               <tbody>
                 {groupes.map(g => {
                   const lotsSci = g.immeubles.flatMap(i => i.lots)
-                  const stLoyer = lotsSci.reduce((s, l) => s + num(l.loyer_ht), 0)
-                  const stCharges = lotsSci.reduce((s, l) => s + num(l.charges_ht), 0)
+                  const stLoyer = lotsSci.reduce((s, l) => s + num(l.loyer_mensuel), 0)
+                  const stCharges = lotsSci.reduce((s, l) => s + num(l.charges_mensuelles), 0)
                   const stDepot = lotsSci.reduce((s, l) => s + num(l.depot_garantie), 0)
                   const stBudget = lotsSci.reduce((s, l) => s + num(l.budget_charges_annuel), 0)
                   const stTaxe = lotsSci.reduce((s, l) => s + num(l.taxe_fonciere_annuelle), 0)
@@ -279,8 +281,15 @@ export default function EtatLocatifTableau({ date, onOpenBail, onOpenLot, onGoLo
                                     <div className="text-xs text-neutral-500">Triennale {fmtDate(l.prochaine_triennale)}</div>
                                   )}
                                 </td>
-                                <td className="num">{montant(l.loyer_ht)}</td>
-                                {cols.charges && <td className="num">{num(l.charges_ht) > 0 ? fmtMontant(l.charges_ht) : ''}</td>}
+                                <td className="num">
+                                  {montant(l.loyer_mensuel)}
+                                  {l.bail_id && l.quittancement_frequency && l.quittancement_frequency !== 'mensuel' && (
+                                    <div className="text-xs text-neutral-500 whitespace-nowrap">
+                                      {fmtMontant(l.loyer_ht)} par {l.quittancement_frequency === 'trimestriel' ? 'trimestre' : 'an'}
+                                    </div>
+                                  )}
+                                </td>
+                                {cols.charges && <td className="num">{num(l.charges_mensuelles) > 0 ? fmtMontant(l.charges_mensuelles) : ''}</td>}
                                 {cols.depot && <td className="num">{num(l.depot_garantie) > 0 ? fmtMontant(l.depot_garantie) : ''}</td>}
                                 {cols.refact && <td className="num">{aRenseigner(l, l.budget_charges_annuel)}</td>}
                                 {cols.refact && <td className="num">{aRenseigner(l, l.taxe_fonciere_annuelle)}</td>}

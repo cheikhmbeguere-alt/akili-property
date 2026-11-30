@@ -82,7 +82,10 @@ export const getEtatLocatif = async (req: AuthRequest, res: Response) => {
         l.type AS lot_type, l.surface, l.floor,
         b.id   AS bail_id,  b.code AS bail_code,  b.type_bail, b.status AS bail_status,
         b.start_date, b.end_date,
-        b.loyer_ht, b.charges_ht, b.depot_garantie,
+        b.loyer_ht, b.charges_ht, b.depot_garantie, b.quittancement_frequency,
+        -- Montants ramenés au mois : le loyer d'un bail est saisi par échéance
+        ROUND(b.loyer_ht / CASE b.quittancement_frequency WHEN 'trimestriel' THEN 3 WHEN 'annuel' THEN 12 ELSE 1 END, 2) AS loyer_mensuel,
+        ROUND(COALESCE(b.charges_ht, 0) / CASE b.quittancement_frequency WHEN 'trimestriel' THEN 3 WHEN 'annuel' THEN 12 ELSE 1 END, 2) AS charges_mensuelles,
         b.indexation_applicable, b.indexation_date_month, b.indexation_date_day,
         COALESCE(b.last_indexation_date,
                  (SELECT MAX(ix.indexation_date) FROM indexations ix WHERE ix.bail_id = b.id)) AS last_indexation_date,
