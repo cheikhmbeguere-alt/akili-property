@@ -6,14 +6,13 @@ import type { ImmeubleCarte } from '../components/Patrimoine3D'
 
 // three.js est lourd : la carte 3D se charge à part, après le reste de l'accueil
 const PatrimoineAccueil = lazy(() => import('../components/PatrimoineAccueil'))
-import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell, Legend } from 'recharts'
+import { BarChart, Bar, XAxis, Tooltip, ResponsiveContainer, PieChart, Pie, Cell, Legend } from 'recharts'
 import { differenceInDays, addMonths } from 'date-fns'
 import { Wallet, Gauge, FileSignature, Users, Building2, CreditCard, AlertTriangle, Receipt, ArrowRight } from 'lucide-react'
 import { useRole } from '../hooks/useRole'
 import { useSci } from '../context/SciContext'
-import { PageHeader, KpiTile, Card, EmptyState, fmtMontant, fmtNombre, fmtPourcent, fmtSurface, fmtAxe } from '../components/ui'
+import { PageHeader, KpiTile, Card, EmptyState, fmtMontant, fmtNombre, fmtPourcent, fmtSurface } from '../components/ui'
 
-const AXE = { fontSize: 12, fill: '#6B6B6B', fontFamily: 'Inter' }
 const INFOBULLE = { borderRadius: '2px', border: '1px solid #E5E5E5', fontSize: '12px', boxShadow: 'none' }
 
 export default function Dashboard() {
@@ -45,20 +44,26 @@ export default function Dashboard() {
 
   const bailsActifs = bailList.filter((b: any) => b.status === 'actif')
 
-  // Surface de référence = somme des total_surface des immeubles (surface bâtie réelle)
-  const surfaceImmeuble = immeubleList.reduce((sum: number, imm: any) => sum + parseFloat(imm.total_surface || 0), 0)
-  // Surface allouée en lots = somme des surfaces individuelles des lots
-  const surfaceLots = lotList.reduce((sum: number, lot: any) => sum + parseFloat(lot.surface || 0), 0)
-  // Surface occupée = surface des lots avec bail actif
-  const surfaceLouee = bailsActifs.reduce((sum: number, bail: any) => {
-    const lot = lotList.find((l: any) => l.id === bail.lot_id)
-    return sum + parseFloat(lot?.surface || 0)
+  // Lots loués = lots portant un bail actif
+  const lotsLoues = new Set(bailsActifs.map((b: any) => b.lot_id))
+  const surfaceLot = (l: any) => parseFloat(l?.surface || 0)
+  // Surface louée = surface des lots avec bail actif
+  const surfaceLouee = lotList.filter((l: any) => lotsLoues.has(l.id)).reduce((s: number, l: any) => s + surfaceLot(l), 0)
+  // Surface de référence, immeuble par immeuble : la plus grande des deux
+  // (surface déclarée sur la fiche, somme des lots), pour ne jamais dépasser 100 %
+  const surfaceBase = immeubleList.reduce((sum: number, imm: any) => {
+    const lots = lotList.filter((l: any) => l.immeuble_id === imm.id).reduce((s: number, l: any) => s + surfaceLot(l), 0)
+    return sum + Math.max(parseFloat(imm.total_surface || 0), lots)
   }, 0)
-  // Base de calcul : surface immeuble si renseignée, sinon fallback sur lots
-  const surfaceBase = surfaceImmeuble > 0 ? surfaceImmeuble : surfaceLots
-  const surfaceVacante = surfaceBase - surfaceLouee
-
-  const tauxOccupation = surfaceBase > 0 ? (surfaceLouee / surfaceBase) * 100 : 0
+  const surfaceVacante = Math.max(0, surfaceBase - surfaceLouee)
+  // Lots sans surface (créés depuis le cadastre) : tant qu'il en reste, le taux
+  // se calcule en nombre de lots, sinon il serait faussé
+  const lotsSansSurface = lotList.filter((l: any) => !(surfaceLot(l) > 0)).length
+  const parNombre = lotsSansSurface > 0
+  const nbLotsLoues = lotList.filter((l: any) => lotsLoues.has(l.id)).length
+  const tauxOccupation = parNombre
+    ? (lotList.length ? (nbLotsLoues / lotList.length) * 100 : 0)
+    : (surfaceBase > 0 ? Math.min(100, (surfaceLouee / surfaceBase) * 100) : 0)
 
   const loyerAnnuelTotal = bailsActifs.reduce((sum: number, bail: any) => {
     const loyer = parseFloat(bail.loyer_ht || 0)
@@ -94,30 +99,24 @@ export default function Dashboard() {
               : parseFloat(bail.loyer_ht || 0) / 12
       return sum + m
     }, 0)
-    return { name: immeuble.code, loyer: Math.round(loyer) }
-  }).filter((item: any) => item.loyer > 0)
+    return { name: immeuble.name || immeuble.code, ville: immeuble.city || '', loyer: Math.round(loyer) }
+  }).filter((item: any) => item.loyer > 0).sort((a: any, b: any) => b.loyer - a.loyer)
+  // 10 premiers immeubles, le reste regroupé en une ligne
+  const loyersAffiches = loyerParImmeuble.length > 11
+    ? [...loyerParImmeuble.slice(0, 10), { name: `Autres (${loyerParImmeuble.length - 10} immeubles)`, ville: '', loyer: loyerParImmeuble.slice(10).reduce((s: number, x: any) => s + x.loyer, 0), autres: true }]
+    : loyerParImmeuble
+  const loyerMax = Math.max(1, ...loyersAffiches.map((x: any) => x.loyer))
 
-  // Graphique surface par immeuble : bâti vs lots vs loué
-  const surfaceParImmeuble = immeubleList
-    .filter((imm: any) => parseFloat(imm.total_surface || 0) > 0 || lotList.some((l: any) => l.immeuble_id === imm.id))
-    .map((immeuble: any) => {
-      const lotsImm = lotList.filter((l: any) => l.immeuble_id === immeuble.id)
-      const surfBati = parseFloat(immeuble.total_surface || 0)
-      const surfLots = lotsImm.reduce((s: number, l: any) => s + parseFloat(l.surface || 0), 0)
-      const surfLouee = bailsActifs.reduce((s: number, bail: any) => {
-        const lot = lotsImm.find((l: any) => l.id === bail.lot_id)
-        return s + parseFloat(lot?.surface || 0)
-      }, 0)
-      const base = surfBati > 0 ? surfBati : surfLots
-      return {
-        name: immeuble.code || immeuble.name,
-        'Surface bâtie': Math.round(surfBati) || undefined,
-        'Surface en lots': Math.round(surfLots),
-        'Surface louée': Math.round(surfLouee),
-        tauxOcc: base > 0 ? Math.round((surfLouee / base) * 100) : 0,
-      }
-    })
-    .filter((item: any) => item['Surface en lots'] > 0 || item['Surface bâtie'])
+  // Occupation par immeuble : en lots tant qu'un lot n'a pas de surface, sinon en m²
+  const occupationParImmeuble = immeubleList.map((immeuble: any) => {
+    const lotsImm = lotList.filter((l: any) => l.immeuble_id === immeuble.id)
+    const loues = lotsImm.filter((l: any) => lotsLoues.has(l.id))
+    const enSurface = lotsImm.length > 0 && lotsImm.every((l: any) => surfaceLot(l) > 0)
+    const total = enSurface ? Math.max(parseFloat(immeuble.total_surface || 0), lotsImm.reduce((s: number, l: any) => s + surfaceLot(l), 0)) : lotsImm.length
+    const occupe = enSurface ? loues.reduce((s: number, l: any) => s + surfaceLot(l), 0) : loues.length
+    return { name: immeuble.name || immeuble.code, ville: immeuble.city || '', enSurface, total, occupe,
+      taux: total > 0 ? Math.min(1, occupe / total) : 0, nbLots: lotsImm.length, nbLoues: loues.length }
+  }).filter((x: any) => x.nbLots > 0).sort((a: any, b: any) => a.taux - b.taux || b.nbLots - a.nbLots)
 
   const locataireTypeData = [
     { name: 'Entreprises', value: locataireList.filter((l: any) => l.type === 'entreprise').length },
@@ -163,7 +162,9 @@ export default function Dashboard() {
           hint={`Annuel : ${fmtMontant(Math.round(loyerAnnuelTotal), 0)} HT`} />
         <KpiTile label="Taux d'occupation" icon={Gauge}
           value={fmtPourcent(tauxOccupation, 1)}
-          hint={`${fmtSurface(surfaceLouee)} loués · ${fmtSurface(surfaceVacante)} vacants`} />
+          hint={parNombre
+            ? `${fmtNombre(nbLotsLoues)} lot${nbLotsLoues > 1 ? 's' : ''} loué${nbLotsLoues > 1 ? 's' : ''} sur ${fmtNombre(lotList.length)} · ${fmtNombre(lotsSansSurface)} surface${lotsSansSurface > 1 ? 's' : ''} à compléter`
+            : `${fmtSurface(surfaceLouee)} loués · ${fmtSurface(surfaceVacante)} vacants`} />
         <KpiTile label="Baux actifs" icon={FileSignature}
           value={fmtNombre(bailsActifs.length)}
           hint={`sur ${lotList.length} lot${lotList.length > 1 ? 's' : ''}`} />
@@ -195,20 +196,23 @@ export default function Dashboard() {
 
       {/* Graphiques */}
       <div className={`grid grid-cols-1 ${locataireTypeData.length > 1 ? 'lg:grid-cols-3' : ''} gap-4 mb-6`}>
-        <Card title="Loyers mensuels par immeuble" className={locataireTypeData.length > 1 ? 'lg:col-span-2' : ''}>
-          {loyerParImmeuble.length > 0 ? (
-            <ResponsiveContainer width="100%" height={200}>
-              <BarChart data={loyerParImmeuble} barSize={28} margin={{ left: 8 }}>
-                <CartesianGrid stroke="#E5E5E5" vertical={false} />
-                <XAxis dataKey="name" tick={AXE} axisLine={{ stroke: '#E5E5E5' }} tickLine={false} />
-                <YAxis tick={AXE} axisLine={false} tickLine={false} width={64} tickFormatter={(v: number) => `${fmtAxe(v)} €`} />
-                <Tooltip cursor={{ fill: '#F8F5EC' }}
-                  formatter={(v: number) => [fmtMontant(v, 0), 'Loyer mensuel']}
-                  contentStyle={INFOBULLE}
-                />
-                <Bar dataKey="loyer" fill="#AF9500" radius={[2, 2, 0, 0]} />
-              </BarChart>
-            </ResponsiveContainer>
+        <Card title="Loyers par immeuble, HT par mois" className={locataireTypeData.length > 1 ? 'lg:col-span-2' : ''}>
+          {loyersAffiches.length > 0 ? (
+            <ul className="space-y-2" aria-label="Loyer mensuel HT par immeuble">
+              {loyersAffiches.map((x: any) => (
+                <li key={x.name} className="grid grid-cols-[minmax(0,14rem)_1fr_auto] items-center gap-3 text-sm"
+                  title={`${x.name}${x.ville ? `, ${x.ville}` : ''} : ${fmtMontant(x.loyer, 0)} HT par mois`}>
+                  <span className="truncate">
+                    <span className={x.autres ? 'text-neutral-500' : 'text-neutral-900'}>{x.name}</span>
+                    {x.ville && <span className="ml-1.5 text-xs text-neutral-500">{x.ville}</span>}
+                  </span>
+                  <span className="h-2.5 rounded-sm bg-neutral-100">
+                    <span className="block h-full rounded-sm" style={{ width: `${Math.max(1.5, (x.loyer / loyerMax) * 100)}%`, backgroundColor: x.autres ? '#A3A3A3' : '#AF9500' }} />
+                  </span>
+                  <span className="w-24 text-right tabular-nums text-neutral-900">{fmtMontant(x.loyer, 0)}</span>
+                </li>
+              ))}
+            </ul>
           ) : (
             <EmptyState title="Aucun bail actif" />
           )}
@@ -230,40 +234,36 @@ export default function Dashboard() {
         )}
       </div>
 
-      {/* Occupation par immeuble */}
-      {surfaceParImmeuble.length > 0 && (
-        <Card className="mb-6" title="Occupation par immeuble, surface (m²)"
+      {/* Occupation par immeuble : les plus vacants d'abord */}
+      {occupationParImmeuble.length > 0 && (
+        <Card className="mb-6" title="Occupation par immeuble"
           actions={
             <div className="flex flex-wrap items-center gap-4 text-xs text-neutral-500">
-              {[['#E5E5E5', 'Surface bâtie'], ['#6B6B6B', 'Surface en lots'], ['#AF9500', 'Surface louée']].map(([c, l]) => (
-                <span key={l} className="flex items-center gap-1.5">
-                  <span className="inline-block w-3 h-3" style={{ backgroundColor: c }} />{l}
-                </span>
-              ))}
+              <span className="flex items-center gap-1.5"><span className="inline-block h-3 w-3 rounded-sm" style={{ backgroundColor: '#AF9500' }} />Loué</span>
+              <span className="flex items-center gap-1.5"><span className="inline-block h-3 w-3 rounded-sm bg-neutral-200" />Vacant</span>
             </div>
           }>
-          <p className="text-xs mb-4 text-neutral-500">
-            Base de calcul : surface bâtie de l'immeuble ; l'écart correspond aux espaces non alloués en lots.
-          </p>
-          <ResponsiveContainer width="100%" height={220}>
-            <BarChart data={surfaceParImmeuble} barCategoryGap="30%" barGap={2} margin={{ left: 8 }}>
-              <CartesianGrid stroke="#E5E5E5" vertical={false} />
-              <XAxis dataKey="name" tick={AXE} axisLine={{ stroke: '#E5E5E5' }} tickLine={false} />
-              <YAxis tick={AXE} axisLine={false} tickLine={false} width={80}
-                tickFormatter={(v: number) => `${fmtAxe(v)} m²`} />
-              <Tooltip cursor={{ fill: '#F8F5EC' }}
-                formatter={(v: number, name: string) => [fmtSurface(v), name]}
-                contentStyle={INFOBULLE}
-                labelFormatter={(label, payload) => {
-                  const taux = payload?.[0]?.payload?.tauxOcc
-                  return `${label}${taux !== undefined ? ` : ${fmtPourcent(taux, 0)} occupé` : ''}`
-                }}
-              />
-              <Bar dataKey="Surface bâtie" fill="#E5E5E5" radius={[2, 2, 0, 0]} />
-              <Bar dataKey="Surface en lots" fill="#6B6B6B" radius={[2, 2, 0, 0]} />
-              <Bar dataKey="Surface louée" fill="#AF9500" radius={[2, 2, 0, 0]} />
-            </BarChart>
-          </ResponsiveContainer>
+          <ul className="space-y-2" aria-label="Occupation par immeuble">
+            {occupationParImmeuble.slice(0, 15).map((x: any) => {
+              const detail = x.enSurface ? `${fmtSurface(x.occupe)} sur ${fmtSurface(x.total)}` : `${x.nbLoues} lot${x.nbLoues > 1 ? 's' : ''} sur ${x.nbLots}`
+              return (
+                <li key={x.name + x.ville} className="grid grid-cols-[minmax(0,14rem)_1fr_auto] items-center gap-3 text-sm"
+                  title={`${x.name} : ${fmtPourcent(x.taux * 100, 0)} occupé (${detail})`}>
+                  <span className="truncate">
+                    <span className="text-neutral-900">{x.name}</span>
+                    {x.ville && <span className="ml-1.5 text-xs text-neutral-500">{x.ville}</span>}
+                  </span>
+                  <span className="flex h-2.5 overflow-hidden rounded-sm bg-neutral-200">
+                    {x.taux > 0 && <span className="block h-full" style={{ width: `${x.taux * 100}%`, backgroundColor: '#AF9500' }} />}
+                  </span>
+                  <span className="w-44 whitespace-nowrap text-right tabular-nums text-neutral-700">{detail}</span>
+                </li>
+              )
+            })}
+          </ul>
+          {occupationParImmeuble.length > 15 && (
+            <p className="mt-3 text-xs text-neutral-500">{occupationParImmeuble.length - 15} autre(s) immeuble(s) entièrement loué(s) ou plus occupé(s).</p>
+          )}
         </Card>
       )}
 
