@@ -205,6 +205,9 @@ export default function LotForm({ onSubmit, onCancel, initialData, isEdit = fals
             <option value="entrepot">Entrepôt</option>
             <option value="parking">Parking</option>
             <option value="commerce">Commerce</option>
+            <option value="appartement">Appartement</option>
+            <option value="maison">Maison</option>
+            <option value="cave">Cave</option>
             <option value="atelier">Atelier</option>
             <option value="autre">Autre</option>
           </select>

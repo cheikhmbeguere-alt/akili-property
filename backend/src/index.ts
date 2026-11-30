@@ -48,7 +48,20 @@ const PORT = process.env.PORT || 3000;
 if (process.env.TRUST_PROXY) app.set('trust proxy', parseInt(process.env.TRUST_PROXY, 10));
 
 // Middleware de sécurité
-app.use(helmet());
+// Sécurité HTTP. La carte de l'accueil charge ses fonds de carte, polices et
+// icônes chez OpenFreeMap (sans clé, sans cookie) et lance ses calculs dans un
+// worker créé en blob : seules ces sources sont ajoutées à la politique.
+const CARTE = 'https://tiles.openfreemap.org';
+app.use(helmet({
+  contentSecurityPolicy: {
+    directives: {
+      'connect-src': ["'self'", CARTE],
+      'img-src': ["'self'", 'data:', 'blob:', CARTE],
+      'worker-src': ["'self'", 'blob:'],
+      'child-src': ["'self'", 'blob:'],
+    },
+  },
+}));
 
 // CORS
 const allowedOrigins = [

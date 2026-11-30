@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
-import { fmtMontant } from './ui'
+import FicheImmeuble from './FicheImmeuble'
 
 // Maquette 3D du patrimoine (accueil) : chaque immeuble est un volume placé à
 // sa vraie position, regroupé par ville sur un plateau. La part dorée du
@@ -18,6 +18,7 @@ export interface ImmeubleCarte {
   latitude: number | null
   longitude: number | null
   scis: string | null
+  types: Record<string, number>
   nb_lots: number
   nb_loues: number
   etage_max: number
@@ -36,7 +37,7 @@ interface Place { imm: ImmeubleCarte; x: number; z: number; largeur: number; hau
 interface Plateau { nom: string; cx: number; rayon: number; places: Place[] }
 
 // Ville lisible pour regrouper : « Paris 11 » → « Paris », « Marseille 1er » → « Marseille »
-const villeDe = (v: string | null) => (v ?? 'Sans ville').replace(/\s+(\d+(er|e|eme|ème)?)$/i, '').trim()
+export const villeDe = (v: string | null) => (v ?? 'Sans ville').replace(/\s+(\d+(er|e|eme|ème)?)$/i, '').trim()
 
 // Regroupe par ville, projette lon/lat en mètres autour du centre de la ville,
 // met à l'échelle du plateau et écarte les immeubles trop proches.
@@ -100,7 +101,6 @@ export default function Patrimoine3D({ immeubles }: { immeubles: ImmeubleCarte[]
 
   const plateaux = useMemo(() => disposer(immeubles), [immeubles])
   const places = plateaux.flatMap(p => p.places)
-  const sansPosition = immeubles.length - places.length
 
   useEffect(() => {
     const el = hote.current
@@ -301,61 +301,15 @@ export default function Patrimoine3D({ immeubles }: { immeubles: ImmeubleCarte[]
 
   if (places.length === 0) return null
 
-  const nbVilles = plateaux.length
-  const totalLots = places.reduce((s, p) => s + p.imm.nb_lots, 0)
-  const totalLoues = places.reduce((s, p) => s + p.imm.nb_loues, 0)
-
+  // Vue seule : en-tête, bascule et légende sont portés par PatrimoineAccueil
   return (
-    <section className="relative mb-6 overflow-hidden rounded-[4px] bg-black" aria-label="Carte 3D du patrimoine">
-      <div ref={hote} className="h-[460px] w-full md:h-[520px]" />
+    <div className="absolute inset-0">
+      <div ref={hote} className="h-full w-full" />
       <div ref={etiquettes} className="pointer-events-none absolute inset-0" />
-
-      {/* En-tête */}
-      <div className="pointer-events-none absolute left-6 top-5">
-        <div className="mb-2 h-[3px] w-12 bg-[#AF9500]" />
-        <p className="font-['Poppins',sans-serif] text-[11px] font-semibold uppercase tracking-[0.18em] text-[#AF9500]">Votre patrimoine</p>
-        <p className="mt-1 font-['Poppins',sans-serif] text-xl font-semibold text-white">
-          {places.length} immeuble{places.length > 1 ? 's' : ''} · {nbVilles} ville{nbVilles > 1 ? 's' : ''}
-        </p>
-        <p className="mt-0.5 font-['Inter',sans-serif] text-sm text-[#A3A3A3]">
-          {totalLoues} lot{totalLoues > 1 ? 's' : ''} loué{totalLoues > 1 ? 's' : ''} sur {totalLots}
-        </p>
-      </div>
-
-      {/* Légende */}
-      <div className="pointer-events-none absolute right-6 top-6 hidden flex-col items-start gap-1.5 font-['Inter',sans-serif] text-xs text-[#CFCFCF] md:flex">
-        <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-[1px] bg-[#AF9500]" />Part louée</span>
-        <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-[1px] bg-[#4A4A4A]" />Vacant</span>
-        <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rotate-45 bg-[#B3261E]" />Impayé</span>
-        <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rotate-45 bg-[#B26A00]" />Fin de bail sous 6 mois</span>
-      </div>
-      {sansPosition > 0 && (
-        <p className="pointer-events-none absolute bottom-4 right-6 font-['Inter',sans-serif] text-xs text-[#6B6B6B]">
-          {sansPosition} immeuble{sansPosition > 1 ? 's' : ''} sans adresse localisable
-        </p>
-      )}
-
-      {/* Fiche au survol */}
       {survol && (
-        <div className="pointer-events-none absolute z-10 w-64 rounded-[2px] border-l-[3px] border-[#AF9500] bg-white px-4 py-3 font-['Inter',sans-serif] text-sm text-[#111111] shadow-xl"
-          style={{ left: Math.min(survol.x + 16, (hote.current?.clientWidth ?? 600) - 272), top: Math.max(8, survol.y - 40) }}>
-          <p className="font-['Poppins',sans-serif] font-semibold">{survol.imm.nom}</p>
-          <p className="text-xs text-[#6B6B6B]">{[survol.imm.code_postal, survol.imm.ville].filter(Boolean).join(' ')}{survol.imm.scis ? ` · ${survol.imm.scis}` : ''}</p>
-          <div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 text-xs">
-            <span className="text-[#6B6B6B]">Occupation</span>
-            <span className="text-right tabular-nums">{survol.imm.nb_loues} / {survol.imm.nb_lots} lot{survol.imm.nb_lots > 1 ? 's' : ''}</span>
-            <span className="text-[#6B6B6B]">Loyer HT / mois</span>
-            <span className="text-right tabular-nums">{fmtMontant(survol.imm.loyer_mensuel, 0)}</span>
-          </div>
-          {(survol.imm.nb_impayes > 0 || survol.imm.nb_fins_proches > 0) && (
-            <div className="mt-2 space-y-1 text-xs">
-              {survol.imm.nb_impayes > 0 && <p className="rounded-[2px] bg-[#F8E3E1] px-2 py-0.5 text-[#B3261E]">{survol.imm.nb_impayes > 1 ? `${survol.imm.nb_impayes} baux` : '1 bail'} en impayé</p>}
-              {survol.imm.nb_fins_proches > 0 && <p className="rounded-[2px] bg-[#FBEBD6] px-2 py-0.5 text-[#B26A00]">{survol.imm.nb_fins_proches} fin{survol.imm.nb_fins_proches > 1 ? 's' : ''} de bail sous 6 mois</p>}
-            </div>
-          )}
-          <p className="mt-2 text-xs font-medium text-[#756400]">Cliquer pour l'état locatif</p>
-        </div>
+        <FicheImmeuble imm={survol.imm}
+          gauche={Math.min(survol.x + 16, (hote.current?.clientWidth ?? 600) - 300)} haut={Math.max(8, survol.y - 40)} />
       )}
-    </section>
+    </div>
   )
 }

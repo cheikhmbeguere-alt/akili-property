@@ -5,11 +5,12 @@ import { sciAPI, immeublesAPI, lotsAPI, locatairesAPI, bauxAPI, impayesAPI, penn
 import type { ImmeubleCarte } from '../components/Patrimoine3D'
 
 // three.js est lourd : la carte 3D se charge à part, après le reste de l'accueil
-const Patrimoine3D = lazy(() => import('../components/Patrimoine3D'))
+const PatrimoineAccueil = lazy(() => import('../components/PatrimoineAccueil'))
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell, Legend } from 'recharts'
 import { differenceInDays, addMonths } from 'date-fns'
 import { Wallet, Gauge, FileSignature, Users, Building2, CreditCard, AlertTriangle, Receipt, ArrowRight } from 'lucide-react'
 import { useRole } from '../hooks/useRole'
+import { useSci } from '../context/SciContext'
 import { PageHeader, KpiTile, Card, EmptyState, fmtMontant, fmtNombre, fmtPourcent, fmtSurface, fmtAxe } from '../components/ui'
 
 const AXE = { fontSize: 12, fill: '#6B6B6B', fontFamily: 'Inter' }
@@ -27,9 +28,11 @@ export default function Dashboard() {
     queryFn: async () => (await impayesAPI.getReport()).data,
     staleTime: 60_000,
   })
+  // La carte suit la société choisie dans le menu (toutes par défaut)
+  const { selectedSciId } = useSci()
   const { data: patrimoine } = useQuery<{ immeubles: ImmeubleCarte[] }>({
-    queryKey: ['patrimoine'],
-    queryFn: async () => (await reportsAPI.getPatrimoine()).data,
+    queryKey: ['patrimoine', selectedSciId],
+    queryFn: async () => (await reportsAPI.getPatrimoine(selectedSciId ?? undefined)).data,
     staleTime: 5 * 60_000,
     retry: false,
   })
@@ -148,8 +151,8 @@ export default function Dashboard() {
 
       {/* Carte 3D du patrimoine : se tait tant qu'aucun immeuble n'est localisé */}
       {(patrimoine?.immeubles?.length ?? 0) > 0 && (
-        <Suspense fallback={<div className="mb-6 h-[460px] rounded-[4px] bg-black md:h-[520px]" />}>
-          <Patrimoine3D immeubles={patrimoine!.immeubles} />
+        <Suspense fallback={<div className="mb-6 h-[480px] rounded-[4px] bg-black md:h-[540px]" />}>
+          <PatrimoineAccueil key={selectedSciId ?? 'toutes'} immeubles={patrimoine!.immeubles} />
         </Suspense>
       )}
 

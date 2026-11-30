@@ -36,6 +36,9 @@ export const getPatrimoine = async (req: AuthRequest, res: Response) => {
        )
        SELECT p.id, p.code, p.name, p.address, p.city, p.postal_code, p.latitude, p.longitude, p.geocode_at,
               (SELECT string_agg(DISTINCT s.name, ', ') FROM sci_immeuble si JOIN sci s ON s.id = si.sci_id WHERE si.immeuble_id = p.id) AS scis,
+              (SELECT json_object_agg(t.type, t.n) FROM (
+                 SELECT COALESCE(NULLIF(l2.type, ''), 'a_preciser') AS type, COUNT(*)::int AS n
+                   FROM lots l2 WHERE l2.immeuble_id = p.id GROUP BY 1) t) AS types,
               COUNT(l.id)::int                                   AS nb_lots,
               COUNT(b.id)::int                                   AS nb_loues,
               COALESCE(MAX(l.floor) FILTER (WHERE l.floor >= 0), 0)::int AS etage_max,
@@ -72,7 +75,7 @@ export const getPatrimoine = async (req: AuthRequest, res: Response) => {
         id: x.id, code: x.code, nom: x.name, adresse: x.address, ville: x.city, code_postal: x.postal_code,
         latitude: x.latitude != null ? Number(x.latitude) : null,
         longitude: x.longitude != null ? Number(x.longitude) : null,
-        scis: x.scis, nb_lots: x.nb_lots, nb_loues: x.nb_loues, etage_max: x.etage_max, surface: x.surface,
+        scis: x.scis, types: x.types ?? {}, nb_lots: x.nb_lots, nb_loues: x.nb_loues, etage_max: x.etage_max, surface: x.surface,
         loyer_mensuel: Math.round(x.loyer_mensuel * 100) / 100,
         nb_impayes: x.nb_impayes, nb_fins_proches: x.nb_fins_proches,
       })),

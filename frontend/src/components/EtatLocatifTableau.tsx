@@ -28,7 +28,7 @@ const STATUTS: Record<StatutLot, { label: string; badge: Statut }> = {
 }
 
 const TYPES_LOT: Record<string, string> = {
-  bureau: 'Bureau', entrepot: 'Entrepôt', parking: 'Parking', commerce: 'Commerce', atelier: 'Atelier', autre: 'Autre',
+  bureau: 'Bureau', entrepot: 'Entrepôt', parking: 'Parking', commerce: 'Commerce', appartement: 'Appartement', maison: 'Maison', cave: 'Cave', atelier: 'Atelier', autre: 'Autre',
 }
 
 const num = (v: string | number | null | undefined) => {
