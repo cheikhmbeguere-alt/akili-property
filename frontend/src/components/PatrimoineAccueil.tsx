@@ -74,12 +74,13 @@ export default function PatrimoineAccueil({ immeubles }: { immeubles: ImmeubleCa
 
       {/* Villes (carte) */}
       {vue === 'carte' && villes.length > 0 && (
-        <div className="absolute bottom-4 left-6 flex flex-wrap gap-1.5 font-['Inter',sans-serif]">
+        // S'arrête avant la mention des sources (en bas à droite) ; défile si les villes sont nombreuses
+        <div className="sans-barre absolute bottom-4 left-6 right-[250px] flex gap-1.5 overflow-x-auto whitespace-nowrap pr-8 font-['Inter',sans-serif] [mask-image:linear-gradient(to_right,black_calc(100%-40px),transparent)]">
           {villes.length > 1 && (
-            <button className={`${bouton(villeActive === null)} border border-[#2B2B2B] ${villeActive === null ? '' : 'bg-black/80'}`} onClick={() => setVille('')}>Toutes</button>
+            <button className={`${bouton(villeActive === null)} shrink-0 border border-[#2B2B2B] ${villeActive === null ? '' : 'bg-black/80'}`} onClick={() => setVille('')}>Toutes</button>
           )}
           {villes.map(v => (
-            <button key={v.nom} className={`${bouton(villeActive === v.nom)} border border-[#2B2B2B] ${villeActive === v.nom ? '' : 'bg-black/80'}`} onClick={() => setVille(v.nom)}>
+            <button key={v.nom} className={`${bouton(villeActive === v.nom)} shrink-0 border border-[#2B2B2B] ${villeActive === v.nom ? '' : 'bg-black/80'}`} onClick={() => setVille(v.nom)}>
               {v.nom} <span className="font-normal opacity-80">{v.immeubles.length}</span>
             </button>
           ))}

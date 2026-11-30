@@ -72,7 +72,7 @@ export default function PatrimoineCarte({ immeubles, villes, ville }: {
       style: STYLE,
       center: [2.35, 46.6],
       zoom: 4.6,
-      attributionControl: { compact: true },
+      attributionControl: { compact: false },
       dragRotate: true,
     })
     carteRef.current = carte
@@ -139,7 +139,7 @@ export default function PatrimoineCarte({ immeubles, villes, ville }: {
   }, [ville, villes, immeubles, calme])
 
   return (
-    <div className="absolute inset-0">
+    <div className="carte-akili absolute inset-0">
       <div ref={hote} className="h-full w-full" />
       {erreur && (
         <p className="absolute inset-x-0 top-1/2 text-center font-['Inter',sans-serif] text-sm text-[#A3A3A3]">
