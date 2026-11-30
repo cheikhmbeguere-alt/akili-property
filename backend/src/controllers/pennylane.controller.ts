@@ -493,7 +493,9 @@ export const synchroniserEncaissements = async (req: AuthRequest, res: Response)
     let importes = 0, montant = 0, aVerifier = 0;
     try {
       await client.query('BEGIN');
-      let compteur = parseInt((await client.query('SELECT COUNT(*) FROM encaissements')).rows[0].count, 10);
+      // Numérotation à partir du plus grand code ENC-n existant (le nombre de lignes peut déjà être pris)
+      let compteur = parseInt((await client.query(
+        `SELECT COALESCE(MAX((regexp_match(code, '^ENC-(\\d+)$'))[1]::int), 0) AS n FROM encaissements`)).rows[0].n, 10);
       for (const t of transactions) {
         if (deja.has(String(t.id))) continue;
         const amount = parseFloat(t.amount);
@@ -506,8 +508,8 @@ export const synchroniserEncaissements = async (req: AuthRequest, res: Response)
         await client.query(
           `INSERT INTO encaissements (code, bail_id, locataire_id, payment_date, amount, reference, source,
              pennylane_transaction_id, pennylane_import_date, periode_mois, periode_annee)
-           VALUES ($1,$2,$3,$4,$5,$6,'pennylane',$7,NOW(),$8,$9)
-           ON CONFLICT (pennylane_transaction_id) DO NOTHING`,
+           VALUES ($1,$2,$3,$4,$5,$6,'pennylane',$7,NOW(),$8,$9)`,
+          // doublons écartés plus haut (deja) ; pas de contrainte d'unicité en prod
           [`ENC-${String(compteur).padStart(5, '0')}`, m.bail.bail_id, loc.rows[0].locataire_id, t.date, amount,
            (t.label || '').slice(0, 500), String(t.id), d.getMonth() + 1, d.getFullYear()]);
         importes++; montant += amount;
