@@ -13,9 +13,11 @@ const PENNYLANE_BASE = 'https://app.pennylane.com/api/external/v2';
 interface AccesPennylane { token: string; companyId: string | null }
 
 function accesDepuis(row: { pennylane_api_token?: string | null; pennylane_company_id?: string | null }): AccesPennylane | null {
-  if (row.pennylane_api_token) return { token: row.pennylane_api_token, companyId: null };
+  // Clé cabinet d'abord dès que la SCI est reliée à son dossier Pennylane : les
+  // anciennes clés propres (par SCI) ne servent plus qu'aux SCI non reliées.
   const cabinet = process.env.PENNYLANE_FIRM_TOKEN?.trim();
   if (cabinet && row.pennylane_company_id) return { token: cabinet, companyId: String(row.pennylane_company_id) };
+  if (row.pennylane_api_token) return { token: row.pennylane_api_token, companyId: null };
   return null;
 }
 
