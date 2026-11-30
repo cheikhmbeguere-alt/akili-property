@@ -143,7 +143,7 @@ export default function EtatLocatifTableau({ date, onOpenBail, onOpenLot, onGoLo
     filtrees.forEach(l => {
       if (vus.has(l.lot_id)) return
       vus.add(l.lot_id)
-      loyer += num(l.loyer_mensuel); charges += num(l.charges_mensuelles); depot += num(l.depot_garantie)
+      loyer += num(l.loyer_mensuel) * 12; charges += num(l.charges_mensuelles) * 12; depot += num(l.depot_garantie)
       budget += num(l.budget_charges_annuel); taxe += num(l.taxe_fonciere_annuelle)
     })
     return { loyer, charges, depot, budget, taxe }
@@ -176,7 +176,6 @@ export default function EtatLocatifTableau({ date, onOpenBail, onOpenLot, onGoLo
   const occLots = kpis.nbLots ? (kpis.nbLoues / kpis.nbLots) * 100 : 0
   const occSurf = kpis.surfTot ? (kpis.surfLouee / kpis.surfTot) * 100 : 0
 
-  const montant = (v: string | number | null) => (v == null || v === '' ? '' : fmtMontant(v))
 
   return (
     <div>
@@ -223,8 +222,8 @@ export default function EtatLocatifTableau({ date, onOpenBail, onOpenLot, onGoLo
                   <th>Lot</th>
                   <th>Locataire</th>
                   <th>Bail</th>
-                  <th className="num">Loyer HT / mois</th>
-                  {cols.charges && <th className="num">Charges / mois</th>}
+                  <th className="num">Loyer HT / an</th>
+                  {cols.charges && <th className="num">Provisions / an</th>}
                   {cols.depot && <th className="num">Dépôt garantie</th>}
                   {cols.refact && <th className="num">Budget charges<br />/ an</th>}
                   {cols.refact && <th className="num">Taxe foncière<br />/ an</th>}
@@ -235,8 +234,8 @@ export default function EtatLocatifTableau({ date, onOpenBail, onOpenLot, onGoLo
               <tbody>
                 {groupes.map(g => {
                   const lotsSci = g.immeubles.flatMap(i => i.lots)
-                  const stLoyer = lotsSci.reduce((s, l) => s + num(l.loyer_mensuel), 0)
-                  const stCharges = lotsSci.reduce((s, l) => s + num(l.charges_mensuelles), 0)
+                  const stLoyer = lotsSci.reduce((s, l) => s + num(l.loyer_mensuel) * 12, 0)
+                  const stCharges = lotsSci.reduce((s, l) => s + num(l.charges_mensuelles) * 12, 0)
                   const stDepot = lotsSci.reduce((s, l) => s + num(l.depot_garantie), 0)
                   const stBudget = lotsSci.reduce((s, l) => s + num(l.budget_charges_annuel), 0)
                   const stTaxe = lotsSci.reduce((s, l) => s + num(l.taxe_fonciere_annuelle), 0)
@@ -282,14 +281,14 @@ export default function EtatLocatifTableau({ date, onOpenBail, onOpenLot, onGoLo
                                   )}
                                 </td>
                                 <td className="num">
-                                  {montant(l.loyer_mensuel)}
-                                  {l.bail_id && l.quittancement_frequency && l.quittancement_frequency !== 'mensuel' && (
+                                  {l.bail_id ? fmtMontant(num(l.loyer_mensuel) * 12) : ''}
+                                  {l.bail_id && l.quittancement_frequency && l.quittancement_frequency !== 'annuel' && (
                                     <div className="text-xs text-neutral-500 whitespace-nowrap">
-                                      {fmtMontant(l.loyer_ht)} par {l.quittancement_frequency === 'trimestriel' ? 'trimestre' : 'an'}
+                                      {fmtMontant(l.loyer_ht)} par {l.quittancement_frequency === 'trimestriel' ? 'trimestre' : 'mois'}
                                     </div>
                                   )}
                                 </td>
-                                {cols.charges && <td className="num">{num(l.charges_mensuelles) > 0 ? fmtMontant(l.charges_mensuelles) : ''}</td>}
+                                {cols.charges && <td className="num">{num(l.charges_mensuelles) > 0 ? fmtMontant(num(l.charges_mensuelles) * 12) : ''}</td>}
                                 {cols.depot && <td className="num">{num(l.depot_garantie) > 0 ? fmtMontant(l.depot_garantie) : ''}</td>}
                                 {cols.refact && <td className="num">{aRenseigner(l, l.budget_charges_annuel)}</td>}
                                 {cols.refact && <td className="num">{aRenseigner(l, l.taxe_fonciere_annuelle)}</td>}
@@ -325,7 +324,7 @@ export default function EtatLocatifTableau({ date, onOpenBail, onOpenLot, onGoLo
                   <td colSpan={3} className="font-heading font-semibold" style={{ color: '#FFFFFF', borderBottom: 0 }}>
                     Total {filtreStatut || recherche ? 'sélection' : 'général'}
                     <span className="ml-2 text-xs font-normal" style={{ color: '#BDBDBD' }}>
-                      soit {fmtMontant(totalFiltre.loyer * 12, 0)} HT par an
+                      soit {fmtMontant(totalFiltre.loyer / 12, 0)} HT par mois
                     </span>
                   </td>
                   <td className="num font-semibold" style={{ color: '#FFFFFF', borderBottom: 0 }}>{fmtMontant(totalFiltre.loyer)}</td>

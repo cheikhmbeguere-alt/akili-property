@@ -16,6 +16,12 @@ interface LotListProps {
   onRefresh: () => void
 }
 
+// Libellés des types de lot (accentués), mêmes valeurs que le formulaire du lot
+const TYPES_LOT: Record<string, string> = {
+  bureau: 'Bureau', entrepot: 'Entrepôt', parking: 'Parking', commerce: 'Commerce',
+  appartement: 'Appartement', maison: 'Maison', cave: 'Cave', atelier: 'Atelier', autre: 'Autre',
+}
+
 export default function LotList({ lotList, onEdit, onDelete, onRefresh }: LotListProps) {
   const [deletingId, setDeletingId] = useState<number | null>(null)
   const { paged, page, setPage, total, pageSize } = usePagination(lotList, PAGE_SIZE)
@@ -54,9 +60,10 @@ export default function LotList({ lotList, onEdit, onDelete, onRefresh }: LotLis
           {/* Sous-header immeuble */}
           <div className="px-4 py-2 flex items-center gap-2" style={{ backgroundColor: '#F8F5EC', borderBottom: '1px solid #E5E5E5' }}>
             <Building2 size={14} strokeWidth={1.5} className="text-neutral-700" aria-hidden />
-            <span className="text-xs font-semibold font-heading" style={{ color: '#111111' }}>{data.immeuble_code} · {data.immeuble_name}</span>
+            <span className="text-xs font-semibold font-heading" style={{ color: '#111111' }}>{data.immeuble_name || data.immeuble_code}</span>
             <span className="text-xs" style={{ color: '#6B6B6B' }}>· {data.lots.length} lot{data.lots.length > 1 ? 's' : ''}</span>
           </div>
+          <div className="overflow-x-auto">
           <table className="table-akili min-w-full">
             <thead>
               <tr>
@@ -69,10 +76,10 @@ export default function LotList({ lotList, onEdit, onDelete, onRefresh }: LotLis
               {data.lots.map((lot: any) => (
                 <tr key={lot.id} className="table-row-hover">
                   <td className="px-4 py-3 text-sm font-medium whitespace-nowrap" style={{ color: '#111111' }}>{lot.code}</td>
-                  <td className="px-4 py-3 text-sm whitespace-nowrap" style={{ color: '#111111' }}>{lot.name || '–'}</td>
+                  <td className="px-4 py-3 text-sm min-w-[14rem]" style={{ color: '#111111' }}>{lot.name || '–'}</td>
                   <td className="px-4 py-3 text-sm num" style={{ color: '#6B6B6B' }}>{fmtSurface(lot.surface)}</td>
                   <td className="px-4 py-3 text-sm whitespace-nowrap" style={{ color: '#6B6B6B' }}>{lot.floor !== null ? `Ét. ${lot.floor}` : '–'}</td>
-                  <td className="px-4 py-3 text-sm whitespace-nowrap capitalize" style={{ color: '#6B6B6B' }}>{lot.type}</td>
+                  <td className="px-4 py-3 text-sm whitespace-nowrap" style={{ color: '#6B6B6B' }}>{TYPES_LOT[lot.type] ?? lot.type ?? '–'}</td>
                   <td className="px-4 py-3 text-sm whitespace-nowrap">
                     {lot.bail_status === 'actif'
                       ? <span className="badge-actif">Loué</span>
@@ -92,6 +99,7 @@ export default function LotList({ lotList, onEdit, onDelete, onRefresh }: LotLis
               ))}
             </tbody>
           </table>
+          </div>
         </div>
       ))}
       <div className="px-4">
