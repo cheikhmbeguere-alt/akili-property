@@ -14,6 +14,7 @@ type Ligne = {
   start_date: string | null; end_date: string | null
   loyer_ht: string | null; charges_ht: string | null; depot_garantie: string | null
   last_indexation_date: string | null; prochaine_indexation: string | null; prochaine_triennale: string | null
+  budget_charges_annuel: string | null; taxe_fonciere_annuelle: string | null
   locataire_id: number | null; locataire_nom: string | null
   solde_du: string | null
 }
@@ -98,11 +99,15 @@ export default function EtatLocatifTableau({ date, onOpenBail, onOpenLot, onGoLo
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lignes, date])
 
-  // Colonnes facultatives : masquées si aucune donnée
+  // Colonnes facultatives : masquées si aucune donnée. Indexation, budget de
+  // charges et taxe foncière font l'état locatif complet : affichés dès qu'un
+  // lot est loué, un tiret signalant ce qui reste à renseigner sur le bail.
+  const avecBail = lignes.some(l => l.bail_id)
   const cols = useMemo(() => ({
     charges: lignes.some(l => num(l.charges_ht) > 0),
     depot: lignes.some(l => num(l.depot_garantie) > 0),
-    indexation: lignes.some(l => l.last_indexation_date || l.prochaine_indexation),
+    indexation: avecBail,
+    refact: avecBail,
     type: lignes.some(l => l.lot_type),
   }), [lignes])
 
@@ -132,13 +137,14 @@ export default function EtatLocatifTableau({ date, onOpenBail, onOpenLot, onGoLo
 
   const totalFiltre = useMemo(() => {
     const vus = new Set<number>()
-    let loyer = 0, charges = 0, depot = 0
+    let loyer = 0, charges = 0, depot = 0, budget = 0, taxe = 0
     filtrees.forEach(l => {
       if (vus.has(l.lot_id)) return
       vus.add(l.lot_id)
       loyer += num(l.loyer_ht); charges += num(l.charges_ht); depot += num(l.depot_garantie)
+      budget += num(l.budget_charges_annuel); taxe += num(l.taxe_fonciere_annuelle)
     })
-    return { loyer, charges, depot }
+    return { loyer, charges, depot, budget, taxe }
   }, [filtrees])
 
   if (isLoading) {
@@ -161,7 +167,9 @@ export default function EtatLocatifTableau({ date, onOpenBail, onOpenLot, onGoLo
     )
   }
 
-  const colCount = 5 + (cols.charges ? 1 : 0) + (cols.depot ? 1 : 0) + (cols.indexation ? 1 : 0)
+  const colCount = 5 + (cols.charges ? 1 : 0) + (cols.depot ? 1 : 0) + (cols.indexation ? 1 : 0) + (cols.refact ? 2 : 0)
+  // Montant facultatif d'un bail : tiret si non renseigné
+  const aRenseigner = (l: Ligne, v: string | null) => (!l.bail_id ? '' : v == null ? <span className="text-neutral-400">–</span> : fmtMontant(v))
   const multiSci = groupes.length > 1 || !selectedSciId
   const occLots = kpis.nbLots ? (kpis.nbLoues / kpis.nbLots) * 100 : 0
   const occSurf = kpis.surfTot ? (kpis.surfLouee / kpis.surfTot) * 100 : 0
@@ -216,6 +224,8 @@ export default function EtatLocatifTableau({ date, onOpenBail, onOpenLot, onGoLo
                   <th className="num">Loyer HT / mois</th>
                   {cols.charges && <th className="num">Charges / mois</th>}
                   {cols.depot && <th className="num">Dépôt garantie</th>}
+                  {cols.refact && <th className="num">Budget charges<br />/ an</th>}
+                  {cols.refact && <th className="num">Taxe foncière<br />/ an</th>}
                   {cols.indexation && <th>Indexation</th>}
                   <th>Statut</th>
                 </tr>
@@ -226,6 +236,8 @@ export default function EtatLocatifTableau({ date, onOpenBail, onOpenLot, onGoLo
                   const stLoyer = lotsSci.reduce((s, l) => s + num(l.loyer_ht), 0)
                   const stCharges = lotsSci.reduce((s, l) => s + num(l.charges_ht), 0)
                   const stDepot = lotsSci.reduce((s, l) => s + num(l.depot_garantie), 0)
+                  const stBudget = lotsSci.reduce((s, l) => s + num(l.budget_charges_annuel), 0)
+                  const stTaxe = lotsSci.reduce((s, l) => s + num(l.taxe_fonciere_annuelle), 0)
                   return (
                     <Fragment key={`sci-${g.sci.sci_id}`}>
                       {multiSci && (
@@ -252,10 +264,10 @@ export default function EtatLocatifTableau({ date, onOpenBail, onOpenLot, onGoLo
                                 tabIndex={0} onClick={ouvrir}
                                 onKeyDown={e => { if (e.key === 'Enter') ouvrir() }}
                                 title={l.bail_id ? 'Ouvrir le bail' : 'Ouvrir le lot'}>
-                                <td style={{ minWidth: 150 }}>
-                                  <div className="font-medium text-neutral-900">{l.lot_code}{l.lot_name ? <span className="font-normal text-neutral-700"> · {l.lot_name}</span> : null}</div>
+                                <td style={{ minWidth: 170 }}>
+                                  <div className="font-medium text-neutral-900 whitespace-nowrap">{l.lot_code}</div>
                                   <div className="text-xs text-neutral-500 tabular-nums">
-                                    {[cols.type && l.lot_type ? (TYPES_LOT[l.lot_type] ?? l.lot_type) : null, num(l.surface) > 0 ? `${fmtNombre(l.surface)} m²` : null].filter(Boolean).join(' · ')}
+                                    {[l.lot_name, cols.type && l.lot_type ? (TYPES_LOT[l.lot_type] ?? l.lot_type) : null, num(l.surface) > 0 ? `${fmtNombre(l.surface)} m²` : null].filter(Boolean).join(' · ')}
                                   </div>
                                 </td>
                                 <td className={l.locataire_nom ? 'text-neutral-900' : 'text-neutral-500'} style={{ minWidth: 140 }}>
@@ -270,9 +282,13 @@ export default function EtatLocatifTableau({ date, onOpenBail, onOpenLot, onGoLo
                                 <td className="num">{montant(l.loyer_ht)}</td>
                                 {cols.charges && <td className="num">{num(l.charges_ht) > 0 ? fmtMontant(l.charges_ht) : ''}</td>}
                                 {cols.depot && <td className="num">{num(l.depot_garantie) > 0 ? fmtMontant(l.depot_garantie) : ''}</td>}
+                                {cols.refact && <td className="num">{aRenseigner(l, l.budget_charges_annuel)}</td>}
+                                {cols.refact && <td className="num">{aRenseigner(l, l.taxe_fonciere_annuelle)}</td>}
                                 {cols.indexation && (
                                   <td className="tabular-nums whitespace-nowrap text-xs">
-                                    {l.last_indexation_date && <div className="text-neutral-700">Indexé {fmtDate(l.last_indexation_date)}</div>}
+                                    {l.bail_id && (l.last_indexation_date
+                                      ? <div className="text-neutral-700">Dernière {fmtDate(l.last_indexation_date)}</div>
+                                      : <div className="text-neutral-400">Dernière –</div>)}
                                     {l.prochaine_indexation && <div className="text-neutral-500">Prochaine {fmtDate(l.prochaine_indexation)}</div>}
                                   </td>
                                 )}
@@ -288,6 +304,8 @@ export default function EtatLocatifTableau({ date, onOpenBail, onOpenLot, onGoLo
                           <td className="num font-semibold">{fmtMontant(stLoyer)}</td>
                           {cols.charges && <td className="num font-semibold">{fmtMontant(stCharges)}</td>}
                           {cols.depot && <td className="num font-semibold">{fmtMontant(stDepot)}</td>}
+                          {cols.refact && <td className="num font-semibold">{fmtMontant(stBudget)}</td>}
+                          {cols.refact && <td className="num font-semibold">{fmtMontant(stTaxe)}</td>}
                           <td colSpan={1 + (cols.indexation ? 1 : 0)} />
                         </tr>
                       )}
@@ -304,6 +322,8 @@ export default function EtatLocatifTableau({ date, onOpenBail, onOpenLot, onGoLo
                   <td className="num font-semibold" style={{ color: '#FFFFFF', borderBottom: 0 }}>{fmtMontant(totalFiltre.loyer)}</td>
                   {cols.charges && <td className="num font-semibold" style={{ color: '#FFFFFF', borderBottom: 0 }}>{fmtMontant(totalFiltre.charges)}</td>}
                   {cols.depot && <td className="num font-semibold" style={{ color: '#FFFFFF', borderBottom: 0 }}>{fmtMontant(totalFiltre.depot)}</td>}
+                  {cols.refact && <td className="num font-semibold" style={{ color: '#FFFFFF', borderBottom: 0 }}>{fmtMontant(totalFiltre.budget)}</td>}
+                  {cols.refact && <td className="num font-semibold" style={{ color: '#FFFFFF', borderBottom: 0 }}>{fmtMontant(totalFiltre.taxe)}</td>}
                   <td colSpan={1 + (cols.indexation ? 1 : 0)} style={{ borderBottom: 0 }} />
                 </tr>}
               </tbody>

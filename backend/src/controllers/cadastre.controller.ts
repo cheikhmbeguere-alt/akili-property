@@ -138,7 +138,7 @@ export const creer = async (req: AuthRequest, res: Response) => {
         immeubleId = p.existant.id;
       } else {
         immeubleId = await insererImmeuble(client, slug(`${p.code_postal ?? p.ville ?? p.insee} ${p.nom}`) || `CAD-${sci.code}`,
-          [p.nom.slice(0, 255), p.adresse, p.ville?.slice(0, 100) ?? null, p.code_postal, sci.tenant_id, p.ref]);
+          [p.nom.slice(0, 255), p.nom, p.ville?.slice(0, 100) ?? null, p.code_postal, sci.tenant_id, p.ref]);
         bilan.immeubles_crees++;
       }
       if (!p.existant?.lie) {

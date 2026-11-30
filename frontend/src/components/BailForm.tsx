@@ -47,7 +47,10 @@ export default function BailForm({ onSubmit, onCancel, initialData, isEdit = fal
     notes: '',
     solde_reprise: '0',
     solde_reprise_date: '',
-    loyer_reprise: ''
+    loyer_reprise: '',
+    last_indexation_date: '',
+    budget_charges_annuel: '',
+    taxe_fonciere_annuelle: ''
   })
   const [loading, setLoading] = useState(false)
   // Évite la réinitialisation du formulaire à chaque rechargement des listes
@@ -117,7 +120,10 @@ export default function BailForm({ onSubmit, onCancel, initialData, isEdit = fal
       notes: initialData.notes || '',
       solde_reprise: initialData.solde_reprise?.toString() || '0',
       solde_reprise_date: fmtDateInput(initialData.solde_reprise_date),
-      loyer_reprise: initialData.loyer_reprise?.toString() || ''
+      loyer_reprise: initialData.loyer_reprise?.toString() || '',
+      last_indexation_date: fmtDateInput(initialData.last_indexation_date),
+      budget_charges_annuel: initialData.budget_charges_annuel?.toString() ?? '',
+      taxe_fonciere_annuelle: initialData.taxe_fonciere_annuelle?.toString() ?? ''
     })
   }, [initialData])
 
@@ -171,6 +177,9 @@ export default function BailForm({ onSubmit, onCancel, initialData, isEdit = fal
         indexation_date_day: formData.indexation_applicable && formData.indexation_date_day ? parseInt(formData.indexation_date_day) : null,
         indexation_frequency: formData.indexation_applicable ? formData.indexation_frequency : null,
         end_date: formData.end_date || null,
+        last_indexation_date: formData.last_indexation_date || null,
+        budget_charges_annuel: formData.budget_charges_annuel !== '' ? parseFloat(formData.budget_charges_annuel) : null,
+        taxe_fonciere_annuelle: formData.taxe_fonciere_annuelle !== '' ? parseFloat(formData.taxe_fonciere_annuelle) : null,
         depot_garantie_received_date: formData.depot_garantie_received_date || null,
         franchise_start_date: formData.franchise_start_date || null,
         franchise_end_date: formData.franchise_end_date || null,
@@ -415,6 +424,17 @@ export default function BailForm({ onSubmit, onCancel, initialData, isEdit = fal
             </div>
           )}
 
+          {/* Refacturable au locataire, montants annuels (vide = non renseigné) */}
+          <div>
+            <label className="block text-sm font-medium text-gray-700">Budget annuel des charges refacturables HT</label>
+            <input type="number" name="budget_charges_annuel" value={formData.budget_charges_annuel} onChange={handleChange} step="0.01" min="0"
+              className="mt-1 input-field" placeholder="Ex : 1 800,00" />
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-gray-700">Taxe foncière refacturable (annuelle)</label>
+            <input type="number" name="taxe_fonciere_annuelle" value={formData.taxe_fonciere_annuelle} onChange={handleChange} step="0.01" min="0"
+              className="mt-1 input-field" placeholder="Laisser vide si non refacturée" />
+          </div>
           {/* Solde de reprise */}
           <div className="md:col-span-3">
             <div className="rounded p-3 border" style={{ backgroundColor: '#F8F5EC', borderColor: '#E5E5E5' }}>
@@ -521,6 +541,12 @@ export default function BailForm({ onSubmit, onCancel, initialData, isEdit = fal
             <div>
               <label className="block text-sm font-medium text-gray-700">Jour indexation</label>
               <input type="number" name="indexation_date_day" value={formData.indexation_date_day} onChange={handleChange} min="1" max="31"
+                className="mt-1 input-field" />
+            </div>
+
+            <div>
+              <label className="block text-sm font-medium text-gray-700">Date de dernière indexation</label>
+              <input type="date" name="last_indexation_date" value={formData.last_indexation_date} onChange={handleChange}
                 className="mt-1 input-field" />
             </div>
           </div>

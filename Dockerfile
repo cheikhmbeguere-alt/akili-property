@@ -24,6 +24,8 @@ ENV NODE_ENV=production \
 WORKDIR /app
 COPY --from=backend /app/backend/node_modules ./node_modules
 COPY --from=backend /app/backend/dist ./dist
+# Logo officiel AKILI de l'export Excel (dist/controllers → ../../assets)
+COPY --from=backend /app/backend/assets ./assets
 COPY --from=backend /app/backend/package.json ./package.json
 COPY --from=frontend /app/frontend/dist ./public
 USER node

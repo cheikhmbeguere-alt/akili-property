@@ -84,7 +84,9 @@ export const getEtatLocatif = async (req: AuthRequest, res: Response) => {
         b.start_date, b.end_date,
         b.loyer_ht, b.charges_ht, b.depot_garantie,
         b.indexation_applicable, b.indexation_date_month, b.indexation_date_day,
-        b.last_indexation_date,
+        COALESCE(b.last_indexation_date,
+                 (SELECT MAX(ix.indexation_date) FROM indexations ix WHERE ix.bail_id = b.id)) AS last_indexation_date,
+        b.budget_charges_annuel, b.taxe_fonciere_annuelle,
         loc.id AS locataire_id,
         CASE WHEN loc.type = 'entreprise' THEN loc.company_name
              ELSE TRIM(COALESCE(loc.first_name, '') || ' ' || COALESCE(loc.last_name, ''))

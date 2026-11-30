@@ -2,6 +2,13 @@ import { Response } from 'express';
 import pool from '../config/database';
 import { AuthRequest, resolveRequestSciIds } from '../middleware/auth.middleware';
 
+// Montant facultatif : vide = non renseigné (NULL), jamais 0 par défaut.
+const montantOuNull = (v: any): number | null => {
+  if (v === null || v === undefined || v === '') return null;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : null;
+};
+
 export const getAllBaux = async (req: AuthRequest, res: Response) => {
   try {
     const sciIds = await resolveRequestSciIds(req);
@@ -201,9 +208,10 @@ export const createBail = async (req: AuthRequest, res: Response) => {
         indexation_applicable, indice_id, indice_base_value, indice_base_year, indice_base_quarter,
         indexation_date_month, indexation_date_day, indexation_frequency,
         franchise_start_date, franchise_end_date, quittancement_frequency,
-        type_bail, status, notes, solde_reprise, solde_reprise_date, loyer_reprise
+        type_bail, status, notes, solde_reprise, solde_reprise_date, loyer_reprise,
+        last_indexation_date, budget_charges_annuel, taxe_fonciere_annuelle
       )
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32, $33)
        RETURNING *`,
       [
         code, lot_id, locataire_id, start_date, end_date, notice_period_months,
@@ -213,7 +221,8 @@ export const createBail = async (req: AuthRequest, res: Response) => {
         indexation_date_month, indexation_date_day, indexation_frequency || 'annuelle',
         franchise_start_date, franchise_end_date, quittancement_frequency || 'mensuel',
         type_bail || 'commercial', 'actif', notes, solde_reprise || 0,
-        solde_reprise_date || null, loyer_reprise || null
+        solde_reprise_date || null, loyer_reprise || null,
+        req.body.last_indexation_date || null, montantOuNull(req.body.budget_charges_annuel), montantOuNull(req.body.taxe_fonciere_annuelle)
       ]
     );
 
@@ -310,7 +319,10 @@ export const updateBail = async (req: AuthRequest, res: Response) => {
            notes = COALESCE($24, notes),
            solde_reprise = COALESCE($25, solde_reprise),
            solde_reprise_date = $26,
-           loyer_reprise = $27
+           loyer_reprise = $27,
+           last_indexation_date   = CASE WHEN $29 THEN $30::date ELSE last_indexation_date END,
+           budget_charges_annuel  = CASE WHEN $31 THEN $32::numeric ELSE budget_charges_annuel END,
+           taxe_fonciere_annuelle = CASE WHEN $33 THEN $34::numeric ELSE taxe_fonciere_annuelle END
        WHERE id = $28
        RETURNING *`,
       [
@@ -321,7 +333,10 @@ export const updateBail = async (req: AuthRequest, res: Response) => {
         indexation_date_month, indexation_date_day, indexation_frequency || null,
         franchise_start_date, franchise_end_date, quittancement_frequency,
         type_bail, status, notes, solde_reprise,
-        solde_reprise_date || null, loyer_reprise || null, id
+        solde_reprise_date || null, loyer_reprise || null, id,
+        'last_indexation_date' in req.body, req.body.last_indexation_date || null,
+        'budget_charges_annuel' in req.body, montantOuNull(req.body.budget_charges_annuel),
+        'taxe_fonciere_annuelle' in req.body, montantOuNull(req.body.taxe_fonciere_annuelle),
       ]
     );
 
