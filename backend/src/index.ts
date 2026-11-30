@@ -34,6 +34,7 @@ import notificationsRoutes from './routes/notifications.routes';
 import portailRoutes from './routes/portail.routes';
 import importGlobalRoutes from './routes/import_global.routes';
 import pennylaneCabinetRoutes from './routes/pennylane-cabinet.routes';
+import cadastreRoutes from './routes/cadastre.routes';
 import pilotClientsRoutes from './routes/pilot-clients.routes';
 
 // Configuration
@@ -111,6 +112,7 @@ app.use('/api/portail',          portailRoutes);
 app.use('/api/import/global',    importGlobalRoutes);
 app.use('/api/pennylane-cabinet', pennylaneCabinetRoutes);
 app.use('/api/pilot-clients', pilotClientsRoutes);
+app.use('/api/cadastre',      cadastreRoutes);
 
 // Health check
 app.get('/health', async (req: Request, res: Response) => {

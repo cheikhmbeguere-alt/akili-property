@@ -267,6 +267,12 @@ export const pilotClientsAPI = {
   synchroniser: (clientId: string) => api.post(`/pilot-clients/${encodeURIComponent(clientId)}/acces/synchroniser`),
 }
 
+// Biens proposés depuis le cadastre (DGFiP) pour une SCI
+export const cadastreAPI = {
+  propositions: (sciId: number) => api.get('/cadastre/propositions', { params: { sci_id: sciId } }),
+  creer: (sciId: number, refs: string[]) => api.post('/cadastre/creer', { sci_id: sciId, refs }),
+}
+
 export default api
 
 // État locatif lot par lot à une date (onglet « État locatif »)

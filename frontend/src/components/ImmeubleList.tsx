@@ -55,7 +55,7 @@ export default function ImmeubleList({ immeubleList, onEdit, onDelete, onRefresh
               <td className="px-4 py-3 text-sm font-medium whitespace-nowrap" style={{ color: '#111111' }}>{immeuble.code}</td>
               <td className="px-4 py-3 text-sm whitespace-nowrap" style={{ color: '#111111' }}>{immeuble.name}</td>
               <td className="px-4 py-3 text-sm max-w-xs truncate" style={{ color: '#6B6B6B' }}>
-                {immeuble.city ? `${immeuble.city} ${immeuble.postal_code}` : immeuble.address || '–'}
+                {immeuble.city ? [immeuble.city, immeuble.postal_code].filter(Boolean).join(' ') : immeuble.address || '–'}
               </td>
               <td className="px-4 py-3 text-sm num" style={{ color: '#6B6B6B' }}>
                 {immeuble.total_surface ? fmtSurface(immeuble.total_surface) : '–'}

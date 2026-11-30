@@ -13,11 +13,13 @@ import LocataireList from '../components/LocataireList'
 import BailForm from '../components/BailForm'
 import BailList from '../components/BailList'
 import ImportBaux from '../components/ImportBaux'
+import CadastreBiens from '../components/CadastreBiens'
+import Protect from '../components/Protect'
 import SortieLocataireModal from '../components/SortieLocataireModal'
 import EtatLocatifTableau from '../components/EtatLocatifTableau'
 import { useRole } from '../hooks/useRole'
 import { PageHeader, KpiTile, Spinner } from '../components/ui'
-import { Landmark, Building2, KeyRound, User, FileText, Calendar, FileSpreadsheet, Download, X, Plus, AlertTriangle, ClipboardList, type LucideIcon } from 'lucide-react'
+import { Landmark, Building2, KeyRound, User, FileText, Calendar, FileSpreadsheet, Download, X, Plus, AlertTriangle, ClipboardList, MapPin, type LucideIcon } from 'lucide-react'
 
 type TabType = 'etat' | 'sci' | 'immeubles' | 'lots' | 'locataires' | 'baux'
 
@@ -39,6 +41,7 @@ export default function EtatLocatif() {
   const [exportDate, setExportDate] = useState(() => new Date().toISOString().split('T')[0])
   const [exporting, setExporting] = useState(false)
   const [showImport, setShowImport] = useState(false)
+  const [showCadastre, setShowCadastre] = useState(false)
   const queryClient = useQueryClient()
   const { selectedSciId } = useSci()
   const { canEdit } = useRole()
@@ -308,6 +311,13 @@ export default function EtatLocatif() {
           <h3 className="section-title text-sm">
             {activeTab === 'sci' ? 'Liste des SCI' : activeTab === 'immeubles' ? 'Liste des immeubles' : activeTab === 'lots' ? 'Liste des lots' : activeTab === 'locataires' ? 'Liste des locataires' : 'Liste des baux'}
           </h3>
+          {(activeTab === 'immeubles' || activeTab === 'lots') && sciListAll.length > 0 && (
+            <Protect minRole="editor">
+              <button onClick={() => setShowCadastre(true)} className="btn-secondary text-xs px-3 py-1.5">
+                <MapPin size={16} strokeWidth={1.5} aria-hidden /> Depuis le cadastre
+              </button>
+            </Protect>
+          )}
           {activeTab === 'baux' && (
             <div className="flex items-center gap-3">
               <span className="text-xs" style={{ color: '#6B6B6B' }}>
@@ -345,6 +355,10 @@ export default function EtatLocatif() {
       )}
 
       {/* Import Excel modal */}
+      {showCadastre && (
+        <CadastreBiens sciList={sciListAll} sciInitiale={selectedSciId ?? null} onClose={() => setShowCadastre(false)} />
+      )}
+
       {showImport && (
         <ImportBaux
           onClose={() => setShowImport(false)}
