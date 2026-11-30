@@ -36,6 +36,7 @@ import importGlobalRoutes from './routes/import_global.routes';
 import pennylaneCabinetRoutes from './routes/pennylane-cabinet.routes';
 import cadastreRoutes from './routes/cadastre.routes';
 import pilotClientsRoutes from './routes/pilot-clients.routes';
+import consoleRoutes from './console/routes';
 
 // Configuration
 dotenv.config();
@@ -49,6 +50,12 @@ if (process.env.TRUST_PROXY) app.set('trust proxy', parseInt(process.env.TRUST_P
 
 // Middleware de sécurité
 app.use(helmet());
+
+// Console Increase (contrat de lecture v1) : appels de serveur à serveur,
+// signés HMAC (CONSOLE_CLE). Montée AVANT le CORS (qui refuse en 500 une
+// origine inconnue), le limiteur et l'authentification : la signature est la
+// seule porte, sans CONSOLE_CLE les routes répondent 404.
+app.use('/api/console/v1', consoleRoutes);
 
 // CORS
 const allowedOrigins = [

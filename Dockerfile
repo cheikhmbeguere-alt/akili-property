@@ -28,6 +28,10 @@ COPY --from=backend /app/backend/dist ./dist
 COPY --from=backend /app/backend/assets ./assets
 COPY --from=backend /app/backend/package.json ./package.json
 COPY --from=frontend /app/frontend/dist ./public
+# Version lue par la console Increase (/api/console/v1/sante) : le fichier
+# REVISION posé à la racine du contexte au déploiement. Le Dockerfile est copié
+# avec lui pour que la copie ne casse pas quand REVISION manque.
+COPY Dockerfile REVISION* ./meta/
 USER node
 EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=5s --retries=3 \
