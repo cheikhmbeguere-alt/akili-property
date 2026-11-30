@@ -100,9 +100,14 @@ export const resolveRequestSciIds = async (
   const { role, id: userId, tenantId } = req.user!;
 
   if (role === 'superadmin') {
-    // Superadmin sans filtre = toutes les données
-    if (!sciIdParam) return null;
-    return [sciIdParam];
+    if (sciIdParam) return [sciIdParam];
+    // Filtre « Client » du superadmin : les SCI de ce client seulement
+    const clientParam = req.query.tenant_id ? Number(req.query.tenant_id) : null;
+    if (clientParam) {
+      const r = await pool.query('SELECT id FROM sci WHERE tenant_id = $1', [clientParam]);
+      return r.rows.map((row: any) => row.id);
+    }
+    return null; // superadmin sans filtre = toutes les données
   }
 
   if (role === 'admin') {

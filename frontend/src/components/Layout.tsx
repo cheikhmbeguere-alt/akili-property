@@ -2,7 +2,8 @@ import { useState, useRef, useEffect } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { useAuth } from '../hooks/useAuth'
 import { useRole } from '../hooks/useRole'
-import { authAPI } from '../services/api'
+import { authAPI, tenantsAPI } from '../services/api'
+import { useQuery } from '@tanstack/react-query'
 import { useSci } from '../context/SciContext'
 import toast from 'react-hot-toast'
 import {
@@ -122,7 +123,14 @@ export default function Layout({ children }: { children: React.ReactNode }) {
   const [sidebarOpen, setSidebarOpen]   = useState(false)
   const [showPwModal, setShowPwModal]   = useState(false)
   const userMenuRef = useRef<HTMLDivElement>(null)
-  const { sciList, selectedSciId, setSelectedSciId } = useSci()
+  const { sciList, selectedSciId, setSelectedSciId, selectedClientId, setSelectedClientId } = useSci()
+  // Filtre « Client » : superadmin seulement (les autres rôles n'ont qu'un client)
+  const { data: clients = [] } = useQuery<any[]>({
+    queryKey: ['tenants-filtre'],
+    queryFn: () => tenantsAPI.getAll().then(r => r.data),
+    enabled: isSuperAdmin,
+    staleTime: 5 * 60_000,
+  })
 
   const isActive = (path: string) => location.pathname === path
 
@@ -177,6 +185,24 @@ export default function Layout({ children }: { children: React.ReactNode }) {
           </span>
         </Link>
 
+        {/* Sélecteur de client (superadmin) */}
+        {isSuperAdmin && clients.filter((c: any) => Number(c.nb_sci) > 0).length > 1 && (
+          <div className="mt-4">
+            <label htmlFor="filtre-client" className="block text-[10px] font-semibold uppercase font-heading text-neutral-500 mb-1" style={{ letterSpacing: '0.12em' }}>
+              Client
+            </label>
+            <select id="filtre-client"
+              value={selectedClientId ?? ''}
+              onChange={e => setSelectedClientId(e.target.value ? Number(e.target.value) : null)}
+              className="w-full text-xs font-medium border border-neutral-300 rounded-sm px-2 py-1.5 outline-none bg-white text-neutral-900 focus:border-akili-gold">
+              <option value="">Tous les clients</option>
+              {clients.filter((c: any) => Number(c.nb_sci) > 0).sort((a: any, b: any) => String(a.name).localeCompare(String(b.name), 'fr')).map((c: any) => (
+                <option key={c.id} value={c.id}>{c.name}</option>
+              ))}
+            </select>
+          </div>
+        )}
+
         {/* Sélecteur de société */}
         {sciList.length > 0 && (
           <div className="mt-4">
@@ -193,9 +219,18 @@ export default function Layout({ children }: { children: React.ReactNode }) {
                 onChange={e => setSelectedSciId(e.target.value ? Number(e.target.value) : null)}
                 className="w-full text-xs font-medium border border-neutral-300 rounded-sm px-2 py-1.5 outline-none bg-white text-neutral-900 focus:border-akili-gold">
                 <option value="">Toutes les sociétés</option>
-                {sciList.map(s => (
-                  <option key={s.id} value={s.id}>{s.name}</option>
-                ))}
+                {isSuperAdmin && !selectedClientId
+                  // Tous les clients : sociétés regroupées par client
+                  ? Object.entries(sciList.reduce((g: Record<string, typeof sciList>, s) => {
+                      const k = s.tenant_name || 'Sans client'; (g[k] ||= []).push(s); return g
+                    }, {})).sort(([a], [b]) => a.localeCompare(b, 'fr')).map(([client, liste]) => (
+                      <optgroup key={client} label={client}>
+                        {liste.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
+                      </optgroup>
+                    ))
+                  : sciList.map(s => (
+                      <option key={s.id} value={s.id}>{s.name}</option>
+                    ))}
               </select>
             )}
           </div>

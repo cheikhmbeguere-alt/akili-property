@@ -4,16 +4,24 @@ import { AuthRequest, getAuthorizedSciIds } from '../middleware/auth.middleware'
 
 export const getAllSCI = async (req: AuthRequest, res: Response) => {
   try {
-    const authorizedIds = await getAuthorizedSciIds(req.user!.id, req.user!.role, req.user!.tenantId ?? null);
+    let authorizedIds = await getAuthorizedSciIds(req.user!.id, req.user!.role, req.user!.tenantId ?? null);
+    // Filtre « Client » du superadmin
+    const clientParam = req.user!.role === 'superadmin' && req.query.tenant_id ? Number(req.query.tenant_id) : null;
+    if (clientParam) {
+      const r = await pool.query('SELECT id FROM sci WHERE tenant_id = $1', [clientParam]);
+      const duClient = new Set(r.rows.map((x: any) => x.id));
+      authorizedIds = authorizedIds.filter(id => duClient.has(id));
+    }
     if (authorizedIds.length === 0) {
       return res.json([]);
     }
     const placeholders = authorizedIds.map((_: any, i: number) => `$${i + 1}`).join(',');
     const result = await pool.query(
-      `SELECT id, code, name, siret, address, tva_number, created_at, updated_at
-       FROM sci
-       WHERE id IN (${placeholders})
-       ORDER BY code`,
+      `SELECT s.id, s.code, s.name, s.siret, s.address, s.tva_number, s.created_at, s.updated_at,
+              s.tenant_id, t.name AS tenant_name
+       FROM sci s LEFT JOIN tenants t ON t.id = s.tenant_id
+       WHERE s.id IN (${placeholders})
+       ORDER BY s.name`,
       authorizedIds
     );
     res.json(result.rows);

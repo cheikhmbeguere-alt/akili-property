@@ -13,6 +13,13 @@ api.interceptors.request.use((config) => {
   if (token) {
     config.headers.Authorization = `Bearer ${token}`
   }
+  // Filtre « Client » du superadmin : ajouté à tout appel qui ne vise pas déjà
+  // une société précise (le serveur l'ignore pour les autres rôles)
+  let client: string | null = null
+  try { client = localStorage.getItem('akili_selected_client') } catch { /* sans stockage */ }
+  if (client && !(config.params && config.params.sci_id) && !(config.data && typeof config.data === 'object' && 'sci_id' in config.data)) {
+    config.params = { ...(config.params || {}), tenant_id: client }
+  }
   return config
 })
 
@@ -183,6 +190,9 @@ export const pennylaneAPI = {
   importOne:        (data: any)                            => api.post('/pennylane/import', data),
   importBatch:      (items: any[])                         => api.post('/pennylane/import-batch', { items }),
   getTreasury:      ()                                     => api.get('/pennylane/treasury'),
+  getLiens:         (sciId: number)                        => api.get('/pennylane/liens', { params: { sci_id: sciId } }),
+  saveLiens:        (sciId: number, liens: any[])          => api.put('/pennylane/liens', { sci_id: sciId, liens }),
+  synchroniser:     (sciId: number, depuis?: string)       => api.post('/pennylane/synchroniser', { sci_id: sciId, depuis }),
 }
 
 export const adminAPI = {

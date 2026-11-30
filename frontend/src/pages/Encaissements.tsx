@@ -6,6 +6,7 @@ import EncaissementList from '../components/EncaissementList'
 import EncaissementForm from '../components/EncaissementForm'
 import Protect from '../components/Protect'
 import PennylaneGuide from '../components/PennylaneGuide'
+import LiensPennylane from '../components/LiensPennylane'
 import {
   List, Clock, PenLine, Upload, Landmark, FileSpreadsheet, RefreshCw, HelpCircle, ArrowLeft, ArrowRight,
   Link2, Download, FileText, Plus, AlertTriangle, type LucideIcon,
@@ -28,7 +29,12 @@ interface ImportResult {
 }
 
 // ─── Onglet Pennylane ─────────────────────────────────────────────────────────
+const RAISONS: Record<string, string> = { client_pennylane: 'client Pennylane', regle: 'déjà rattaché', nom_client: 'nom du client Pennylane' }
+
 function PennylaneTab({ onImported }: { onImported: () => void }) {
+  const [showLiens, setShowLiens] = useState(false)
+  const [synchro, setSynchro] = useState(false)
+  const [bilanSynchro, setBilanSynchro] = useState<string | null>(null)
   const [selectedSciId, setSelectedSciId] = useState<number | null>(null)
   const [showGuide, setShowGuide] = useState(false)
   const [token, setToken] = useState('')
@@ -306,6 +312,23 @@ function PennylaneTab({ onImported }: { onImported: () => void }) {
             </button>
           </div>
           <div className="flex items-center gap-2">
+            <Protect minRole="editor">
+              <button onClick={() => setShowLiens(true)} className="btn-ghost text-xs">Baux et clients Pennylane</button>
+              <button onClick={async () => {
+                setSynchro(true); setBilanSynchro(null)
+                try {
+                  const r = await pennylaneAPI.synchroniser(selectedSciId)
+                  setBilanSynchro(r.data.importes
+                    ? `${r.data.importes} encaissement(s) rattaché(s) et importé(s) (${fmtMontant(r.data.montant)}) depuis le ${fmtDate(r.data.depuis)}.${r.data.a_verifier ? ` ${r.data.a_verifier} restent à vérifier ci-dessous.` : ''}`
+                    : `Aucun nouvel encaissement rattaché depuis le ${fmtDate(r.data.depuis)}.${r.data.a_verifier ? ` ${r.data.a_verifier} restent à vérifier ci-dessous.` : ''}`)
+                  if (r.data.importes) onImported()
+                  loadTransactions(cursor)
+                } catch (e: any) { toast.error(e?.response?.data?.error || 'Synchronisation impossible') }
+                finally { setSynchro(false) }
+              }} disabled={synchro} className="btn-secondary !py-1.5 text-xs">
+                {synchro ? 'Import…' : 'Importer les encaissements rattachés'}
+              </button>
+            </Protect>
             <button onClick={() => loadTransactions(cursor)}
               className="btn-ghost" title="Actualiser" aria-label="Actualiser">
               <RefreshCw size={16} strokeWidth={1.5} aria-hidden />
@@ -318,6 +341,13 @@ function PennylaneTab({ onImported }: { onImported: () => void }) {
             )}
           </div>
         </div>
+        {bilanSynchro && (
+          <div className="rounded-[2px] border-l-4 px-4 py-2 text-sm" style={{ borderColor: '#2E7D4F', backgroundColor: '#E3F1E8', color: '#111111' }}>{bilanSynchro}</div>
+        )}
+        {showLiens && (
+          <LiensPennylane sciId={selectedSciId} sciNom={status.sci_name} onClose={() => setShowLiens(false)}
+            onSaved={() => { setShowLiens(false); toast.success('Liens enregistrés'); loadTransactions(cursor) }} />
+        )}
         {selectedIds.size > 0 && (
           <div className="flex items-center gap-2 flex-wrap">
             <button onClick={handleImportBatch} disabled={importingBatch}
@@ -375,11 +405,15 @@ function PennylaneTab({ onImported }: { onImported: () => void }) {
                       <span className="badge-actif">Déjà importé</span>
                     ) : (
                       <div className="space-y-2">
-                        {tx.suggested_bail && !matchOverrides[tx.id] && (
+                        {tx.suggested_bail && !matchOverrides[tx.id] && (tx.suggested_bail.sur ? (
+                          <span className="badge-actif">
+                            Rattaché ({RAISONS[tx.suggested_bail.raison] ?? 'sûr'}) — {tx.suggested_bail.lot_code} · {tx.suggested_bail.locataire_nom}
+                          </span>
+                        ) : (
                           <span className="badge-termine">
                             Suggestion {fmtNombre(tx.suggested_bail.score)}&nbsp;% — {tx.suggested_bail.lot_code} · {tx.suggested_bail.locataire_nom}
                           </span>
-                        )}
+                        ))}
                         <select
                           value={matchOverrides[tx.id] || (tx.suggested_bail ? String(tx.suggested_bail.bail_id) : '')}
                           onChange={e => setMatchOverrides(p => ({ ...p, [tx.id]: e.target.value }))}
@@ -463,8 +497,8 @@ function PennylaneTab({ onImported }: { onImported: () => void }) {
                             <div className="space-y-1">
                               {tx.suggested_bail && !matchOverrides[tx.id] && (
                                 <div className="flex items-center gap-1">
-                                  <span className="badge-termine">
-                                    {fmtNombre(tx.suggested_bail.score)}&nbsp;%
+                                  <span className={tx.suggested_bail.sur ? 'badge-actif' : 'badge-termine'}>
+                                    {tx.suggested_bail.sur ? 'Rattaché' : <>{fmtNombre(tx.suggested_bail.score)}&nbsp;%</>}
                                   </span>
                                   <span className="text-xs truncate" style={{ color: '#6B6B6B' }}>
                                     {tx.suggested_bail.lot_code} · {tx.suggested_bail.locataire_nom}

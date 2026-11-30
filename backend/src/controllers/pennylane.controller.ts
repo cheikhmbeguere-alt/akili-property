@@ -1,5 +1,6 @@
 import { Response } from 'express';
 import pool from '../config/database';
+import { BailRapprochable, clePayeur, clientPropose, rapprocher } from '../services/rapprochement.service';
 import { AuthRequest } from '../middleware/auth.middleware';
 
 const PENNYLANE_BASE = 'https://app.pennylane.com/api/external/v2';
@@ -117,116 +118,86 @@ export const getTransactions = async (req: AuthRequest, res: Response) => {
     const token = await getToken(sciId);
     if (!token) return res.status(400).json({ error: 'Token Pennylane non configuré pour cette SCI' });
 
-    const cursor = req.query.cursor as string | undefined;
-    const params = new URLSearchParams({ 'limit': '50' });
-    if (cursor) params.append('cursor', cursor);
-
-    const r = await fetch(`${PENNYLANE_BASE}/transactions?${params}`, {
-      headers: pennylaneHeaders(token),
-    });
-
-    if (!r.ok) {
-      const errText = await r.text();
-      // Ne jamais retransmettre un 401 Pennylane → le frontend le confondrait avec une session expirée
-      const httpStatus = r.status === 401 ? 400 : r.status;
-      return res.status(httpStatus).json({ error: `Token Pennylane invalide ou expiré — reconnectez-le dans les paramètres` });
-    }
-
-    const data = await r.json() as any;
-    const transactions = (data.items || data.bank_transactions || []) as any[];
-    if (transactions.length > 0) console.log('[Pennylane] Champs transaction:', Object.keys(transactions[0]));
-
-    // Marquer celles déjà importées
-    const ids = transactions.map((t: any) => t.id).filter(Boolean);
-    let importedIds = new Set<string>();
-    if (ids.length) {
-      const existing = await pool.query(
-        `SELECT pennylane_transaction_id FROM encaissements
-         WHERE pennylane_transaction_id = ANY($1::text[])`,
-        [ids]
-      );
-      importedIds = new Set(existing.rows.map((r: any) => r.pennylane_transaction_id));
-    }
-
-    // Charger les baux actifs de cette SCI uniquement
-    const bauxResult = await pool.query(`
-      SELECT b.id AS bail_id, b.code AS bail_code,
-        lo.code AS lot_code, lo.name AS lot_name,
-        im.name AS immeuble_name,
-        b.loyer_ht,
-        b.locataire_id,
-        CASE WHEN loc.type = 'entreprise' THEN loc.company_name
-          ELSE TRIM(COALESCE(loc.first_name,'') || ' ' || COALESCE(loc.last_name,''))
-        END AS locataire_nom
-      FROM baux b
-      JOIN lots lo          ON b.lot_id = lo.id
-      JOIN immeubles im     ON lo.immeuble_id = im.id
-      JOIN sci_immeuble si  ON si.immeuble_id = im.id
-      JOIN locataires loc   ON b.locataire_id = loc.id
-      WHERE b.status = 'actif' AND si.sci_id = $1
-    `, [sciId]);
-    const baux = bauxResult.rows;
-
-    // Enrichir chaque transaction avec suggestion de matching
-    const enriched = transactions.map((t: any) => {
-      const amount = parseFloat(t.amount_eur || t.currency_amount || t.amount || 0);
-      const rawDate = t.date || t.transaction_date || t.executed_at || t.execution_date || null;
-      const label  = (t.label || t.description || t.title || '').toLowerCase();
-      // V2 : tiers dans customer.name (encaissement) ou supplier.name (dépense)
-      const thirdpartyRaw = t.customer?.name || t.supplier?.name || t.thirdparty_name || t.counterpart_name || t.third_party || '';
-      const thirdparty = thirdpartyRaw.toLowerCase();
-
-      let bestMatch: any = null;
-      let bestScore = 0;
-
-      for (const b of baux) {
-        let score = 0;
-        const nomLow = b.locataire_nom.toLowerCase();
-
-        // Matching montant ±5%
-        const loyer = parseFloat(b.loyer_ht);
-        if (loyer > 0 && Math.abs(amount - loyer) / loyer < 0.05) score += 40;
-
-        // Matching nom locataire dans le tiers (priorité) ou le libellé
-        if (nomLow && (thirdparty.includes(nomLow) || label.includes(nomLow))) score += 50;
-        else {
-          const parts = nomLow.split(' ');
-          const matchParts = parts.filter((p: string) => p.length > 2 && (thirdparty.includes(p) || label.includes(p)));
-          score += matchParts.length * 15;
-        }
-
-        // Matching code lot
-        if (b.lot_code && label.includes(b.lot_code.toLowerCase())) score += 30;
-
-        if (score > bestScore) { bestScore = score; bestMatch = b; }
+    // Encaissements seulement (montants positifs) : l'API ne filtre pas sur le
+    // montant, on parcourt donc jusqu'à 8 pages de 100 pour en réunir 50.
+    let cursor = (req.query.cursor as string | undefined) || null;
+    const credits: any[] = [];
+    let hasMore = false;
+    for (let page = 0; page < 8 && credits.length < 50; page++) {
+      const params = new URLSearchParams({ limit: '100' });
+      if (cursor) params.append('cursor', cursor);
+      const r = await fetch(`${PENNYLANE_BASE}/transactions?${params}`, { headers: pennylaneHeaders(token) });
+      if (!r.ok) {
+        const httpStatus = r.status === 401 ? 400 : r.status;
+        return res.status(httpStatus).json({ error: 'Accès Pennylane refusé pour cette SCI' });
       }
+      const data = await r.json() as any;
+      credits.push(...(data.items || []).filter((t: any) => parseFloat(t.amount ?? 0) > 0));
+      hasMore = !!data.has_more;
+      cursor = data.next_cursor || null;
+      if (!hasMore) break;
+    }
 
+    const ids = credits.map((t: any) => String(t.id));
+    const existing = ids.length
+      ? await pool.query('SELECT pennylane_transaction_id FROM encaissements WHERE pennylane_transaction_id = ANY($1::text[])', [ids])
+      : { rows: [] as any[] };
+    const importedIds = new Set(existing.rows.map((r: any) => r.pennylane_transaction_id));
+    const { baux, regles } = await contexteRapprochement(sciId);
+
+    const enriched = credits.map((t: any) => {
+      const amount = parseFloat(t.amount ?? t.currency_amount ?? 0);
+      const label = t.label || '';
+      const m = rapprocher({ amount, label, customer_id: t.customer?.id ? String(t.customer.id) : null }, baux, regles);
       return {
         id: t.id,
-        date: rawDate,
-        label: t.label || t.description || t.title || '',
-        amount: amount,
-        thirdparty: thirdpartyRaw,
+        date: t.date || null,
+        label,
+        amount,
+        thirdparty: t.customer?.name || clePayeur(label).toUpperCase(),
         currency: t.currency || 'EUR',
         already_imported: importedIds.has(String(t.id)),
-        suggested_bail: bestScore >= 40 ? { ...bestMatch, score: bestScore } : null,
+        suggested_bail: m ? { ...m.bail, score: m.score, raison: m.raison, sur: m.sur } : null,
       };
     });
 
-    res.json({
-      transactions: enriched,
-      meta: {
-        has_more: data.has_more || false,
-        next_cursor: data.next_cursor || null,
-        total_pages: data.total_pages || null,
-        current_page: data.current_page || null,
-      },
-    });
+    res.json({ transactions: enriched, meta: { has_more: hasMore, next_cursor: hasMore ? cursor : null } });
   } catch (err: any) {
     console.error('getTransactions error:', err);
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: 'Lecture des transactions Pennylane impossible' });
   }
 };
+
+// Baux actifs de la SCI (avec client Pennylane et échéance TTC attendue) et règles apprises.
+async function contexteRapprochement(sciId: number): Promise<{ baux: BailRapprochable[]; regles: Map<string, number> }> {
+  const r = await pool.query(`
+    SELECT b.id AS bail_id, b.code AS bail_code, lo.code AS lot_code,
+           CASE WHEN loc.type = 'entreprise' THEN loc.company_name
+                ELSE TRIM(COALESCE(loc.first_name,'') || ' ' || COALESCE(loc.last_name,'')) END AS locataire_nom,
+           b.pennylane_customer_id, b.pennylane_customer_nom,
+           ROUND(b.loyer_ht * (CASE WHEN b.tva_applicable THEN 1 + COALESCE(b.tva_rate,0)/100 ELSE 1 END)
+               + COALESCE(b.charges_ht,0) * (CASE WHEN b.tva_applicable AND b.tva_on_charges THEN 1 + COALESCE(b.tva_rate,0)/100 ELSE 1 END), 2)::float AS echeance_ttc
+      FROM baux b
+      JOIN lots lo ON b.lot_id = lo.id
+      JOIN sci_immeuble si ON si.immeuble_id = lo.immeuble_id
+      JOIN locataires loc ON b.locataire_id = loc.id
+     WHERE b.status = 'actif' AND si.sci_id = $1`, [sciId]);
+  const g = await pool.query('SELECT cle, bail_id FROM pennylane_regles WHERE sci_id = $1', [sciId]);
+  return { baux: r.rows, regles: new Map(g.rows.map((x: any) => [x.cle, x.bail_id])) };
+}
+
+// Après un rattachement manuel : retenir « ce payeur = ce bail » pour la SCI du bail.
+async function apprendre(db: { query: typeof pool.query }, bailId: number, label: string | null, userId: number) {
+  const cle = clePayeur(label || '');
+  if (cle.length < 3) return;
+  await db.query(
+    `INSERT INTO pennylane_regles (sci_id, cle, bail_id, created_by)
+     SELECT si.sci_id, $2, b.id, $3 FROM baux b JOIN lots l ON l.id = b.lot_id
+       JOIN sci_immeuble si ON si.immeuble_id = l.immeuble_id WHERE b.id = $1
+     ORDER BY si.sci_id LIMIT 1
+     ON CONFLICT (sci_id, cle) DO UPDATE SET bail_id = EXCLUDED.bail_id, created_by = EXCLUDED.created_by, created_at = NOW()`,
+    [bailId, cle, userId]);
+}
 
 // ─── POST /pennylane/import ───────────────────────────────────────────────────
 export const importTransaction = async (req: AuthRequest, res: Response) => {
@@ -265,6 +236,7 @@ export const importTransaction = async (req: AuthRequest, res: Response) => {
       ]
     );
 
+    await apprendre(pool, Number(bail_id), label || null, req.user!.id).catch(e => console.error('[pennylane] règle :', e.message));
     res.status(201).json(result.rows[0]);
   } catch (err: any) {
     console.error('importTransaction error:', err);
@@ -309,6 +281,7 @@ export const importBatch = async (req: AuthRequest, res: Response) => {
         [code, bail_id, bail.rows[0].locataire_id, date, parseFloat(amount),
          label || null, String(transaction_id), periode_mois || null, periode_annee || null]
       );
+      await apprendre(client as any, Number(bail_id), label || null, req.user!.id);
       imported++;
     }
 
@@ -412,5 +385,143 @@ export const getTreasury = async (req: AuthRequest, res: Response) => {
   } catch (err: any) {
     console.error('getTreasury error:', err);
     res.status(500).json({ error: err.message });
+  }
+};
+
+// ─── Liens bail ↔ client Pennylane ────────────────────────────────────────────
+async function clientsPennylane(acces: AccesPennylane | string): Promise<{ id: string; name: string }[]> {
+  const out: { id: string; name: string }[] = [];
+  let cursor: string | null = null;
+  for (let page = 0; page < 20; page++) {
+    const params = new URLSearchParams({ limit: '100' });
+    if (cursor) params.append('cursor', cursor);
+    const r = await fetch(`${PENNYLANE_BASE}/customers?${params}`, { headers: pennylaneHeaders(acces) });
+    if (!r.ok) throw new Error(`Clients Pennylane : HTTP ${r.status}`);
+    const d = await r.json() as any;
+    out.push(...(d.items || []).map((c: any) => ({ id: String(c.id), name: c.name || '' })));
+    if (!d.has_more) break;
+    cursor = d.next_cursor;
+  }
+  return out.sort((a, b) => a.name.localeCompare(b.name, 'fr'));
+}
+
+// GET /pennylane/liens?sci_id= : baux actifs, client relié, client proposé
+export const getLiens = async (req: AuthRequest, res: Response) => {
+  try {
+    const sciId = parseSciId(req);
+    if (!sciId) return res.status(400).json({ error: 'sci_id requis' });
+    const acces = await getToken(sciId);
+    if (!acces) return res.status(400).json({ error: 'Cette SCI n\'est pas reliée à Pennylane' });
+    const clients = await clientsPennylane(acces);
+    const { baux } = await contexteRapprochement(sciId);
+    res.json({
+      clients,
+      baux: baux.map(b => ({
+        bail_id: b.bail_id, bail_code: b.bail_code, lot_code: b.lot_code, locataire_nom: b.locataire_nom,
+        pennylane_customer_id: b.pennylane_customer_id, pennylane_customer_nom: b.pennylane_customer_nom,
+        propose: b.pennylane_customer_id ? null : clientPropose(b.locataire_nom, clients),
+      })),
+    });
+  } catch (err: any) {
+    console.error('getLiens error:', err);
+    res.status(500).json({ error: 'Lecture des clients Pennylane impossible' });
+  }
+};
+
+// PUT /pennylane/liens { sci_id, liens: [{ bail_id, customer_id|null }] }
+export const saveLiens = async (req: AuthRequest, res: Response) => {
+  try {
+    const sciId = Number(req.body?.sci_id);
+    const liens: any[] = Array.isArray(req.body?.liens) ? req.body.liens : [];
+    if (!sciId || liens.length === 0) return res.status(400).json({ error: 'sci_id et liens requis' });
+    const acces = await getToken(sciId);
+    if (!acces) return res.status(400).json({ error: 'Cette SCI n\'est pas reliée à Pennylane' });
+    const clients = new Map((await clientsPennylane(acces)).map(c => [c.id, c.name]));
+    const { baux } = await contexteRapprochement(sciId);
+    const bauxSci = new Set(baux.map(b => b.bail_id));
+    let maj = 0;
+    for (const l of liens) {
+      const bailId = Number(l.bail_id);
+      if (!bauxSci.has(bailId)) continue; // bail hors de cette SCI ou non visible
+      const cid = l.customer_id ? String(l.customer_id) : null;
+      if (cid && !clients.has(cid)) continue; // client inconnu dans ce dossier Pennylane
+      await pool.query('UPDATE baux SET pennylane_customer_id = $1, pennylane_customer_nom = $2 WHERE id = $3',
+        [cid, cid ? clients.get(cid) : null, bailId]);
+      maj++;
+    }
+    await pool.query(`INSERT INTO audit_logs (user_id, action, entity_type, entity_id, details) VALUES ($1, 'update', 'pennylane_liens', $2, $3)`,
+      [req.user!.id, sciId, JSON.stringify({ liens: liens.length, maj })]);
+    res.json({ maj });
+  } catch (err: any) {
+    console.error('saveLiens error:', err);
+    res.status(500).json({ error: 'Enregistrement des liens impossible' });
+  }
+};
+
+// POST /pennylane/synchroniser { sci_id, depuis? } : importe les encaissements
+// rattachés avec certitude (client Pennylane, règle apprise, nom du client).
+export const synchroniserEncaissements = async (req: AuthRequest, res: Response) => {
+  try {
+    const sciId = Number(req.body?.sci_id);
+    if (!sciId) return res.status(400).json({ error: 'sci_id requis' });
+    const acces = await getToken(sciId);
+    if (!acces) return res.status(400).json({ error: 'Cette SCI n\'est pas reliée à Pennylane' });
+    const depuis = /^\d{4}-\d{2}-\d{2}$/.test(String(req.body?.depuis || '')) ? String(req.body.depuis)
+      : new Date(Date.now() - 183 * 86400000).toISOString().slice(0, 10);
+    const { baux, regles } = await contexteRapprochement(sciId);
+
+    const transactions: any[] = [];
+    let cursor: string | null = null;
+    for (let page = 0; page < 20; page++) {
+      const params = new URLSearchParams({ limit: '100', filter: JSON.stringify([{ field: 'date', operator: 'gteq', value: depuis }]) });
+      if (cursor) params.append('cursor', cursor);
+      const r = await fetch(`${PENNYLANE_BASE}/transactions?${params}`, { headers: pennylaneHeaders(acces) });
+      if (!r.ok) return res.status(r.status === 401 ? 400 : r.status).json({ error: 'Accès Pennylane refusé pour cette SCI' });
+      const d = await r.json() as any;
+      transactions.push(...(d.items || []).filter((t: any) => parseFloat(t.amount ?? 0) > 0));
+      if (!d.has_more) break;
+      cursor = d.next_cursor;
+    }
+    const deja = transactions.length
+      ? new Set((await pool.query('SELECT pennylane_transaction_id FROM encaissements WHERE pennylane_transaction_id = ANY($1::text[])',
+          [transactions.map(t => String(t.id))])).rows.map((r: any) => r.pennylane_transaction_id))
+      : new Set<string>();
+
+    const client = await pool.connect();
+    let importes = 0, montant = 0, aVerifier = 0;
+    try {
+      await client.query('BEGIN');
+      let compteur = parseInt((await client.query('SELECT COUNT(*) FROM encaissements')).rows[0].count, 10);
+      for (const t of transactions) {
+        if (deja.has(String(t.id))) continue;
+        const amount = parseFloat(t.amount);
+        const m = rapprocher({ amount, label: t.label || '', customer_id: t.customer?.id ? String(t.customer.id) : null }, baux, regles);
+        if (!m || !m.sur) { aVerifier++; continue; }
+        const loc = await client.query('SELECT locataire_id FROM baux WHERE id = $1', [m.bail.bail_id]);
+        if (!loc.rows.length) continue;
+        compteur++;
+        const d = new Date(t.date);
+        await client.query(
+          `INSERT INTO encaissements (code, bail_id, locataire_id, payment_date, amount, reference, source,
+             pennylane_transaction_id, pennylane_import_date, periode_mois, periode_annee)
+           VALUES ($1,$2,$3,$4,$5,$6,'pennylane',$7,NOW(),$8,$9)
+           ON CONFLICT (pennylane_transaction_id) DO NOTHING`,
+          [`ENC-${String(compteur).padStart(5, '0')}`, m.bail.bail_id, loc.rows[0].locataire_id, t.date, amount,
+           (t.label || '').slice(0, 500), String(t.id), d.getMonth() + 1, d.getFullYear()]);
+        importes++; montant += amount;
+      }
+      await client.query('COMMIT');
+    } catch (e) {
+      await client.query('ROLLBACK');
+      throw e;
+    } finally {
+      client.release();
+    }
+    if (importes) await pool.query(`INSERT INTO audit_logs (user_id, action, entity_type, entity_id, details) VALUES ($1, 'create', 'encaissements_pennylane', $2, $3)`,
+      [req.user!.id, sciId, JSON.stringify({ depuis, importes, montant: Math.round(montant * 100) / 100 })]);
+    res.json({ depuis, importes, montant: Math.round(montant * 100) / 100, a_verifier: aVerifier });
+  } catch (err: any) {
+    console.error('synchroniserEncaissements error:', err);
+    res.status(500).json({ error: 'Synchronisation Pennylane impossible' });
   }
 };
