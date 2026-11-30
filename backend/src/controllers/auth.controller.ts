@@ -4,6 +4,7 @@ import bcrypt from 'bcrypt';
 import jwt from 'jsonwebtoken';
 import pool from '../config/database';
 import { AuthRequest } from '../middleware/auth.middleware';
+import { noterConnexion } from '../activite/journal';
 
 // Application Entra : noms AZURE_* ou ceux d'akili-pilot (AZURE_AD_*), même appli.
 const AZURE_TENANT_ID     = process.env.AZURE_TENANT_ID     || process.env.AZURE_AD_TENANT_ID     || '';
@@ -68,6 +69,7 @@ export const login = async (req: Request, res: Response) => {
        VALUES ($1, $2, $3, $4)`,
       [user.id, 'login', 'user', req.ip]
     );
+    await noterConnexion({ userId: user.id, moyen: 'mot_de_passe', ua: req.get('user-agent') });
 
     res.json({
       token,
@@ -280,6 +282,7 @@ export const microsoftCallback = async (req: Request, res: Response) => {
       `INSERT INTO audit_logs (user_id, action, entity_type, ip_address) VALUES ($1, $2, $3, $4)`,
       [user.id, 'login_microsoft', 'user', req.ip]
     );
+    await noterConnexion({ userId: user.id, moyen: 'microsoft', ua: req.get('user-agent') });
 
     res.redirect(`${FRONTEND_URL}/auth-callback?token=${token}`);
   } catch (error) {
