@@ -155,3 +155,14 @@ Noms exacts des champs des outils, forme de l'aperçu, présentation de la page 
 4. Date de fin : corrigeable seulement si elle reste future ; statut jamais.
 
 Choix du concepteur, après relecture : interrupteur à trois états, superadmin rabattu en admin du client choisi, pas d'outil cadastre, branche et numéro de migration vérifiés au déploiement.
+
+## 14. Option « Tous les clients » (décision du porteur, 02/12 après la mise en prod)
+
+Le porteur doit pouvoir utiliser tout akiliproperty depuis une seule connexion, sans se reconnecter à chaque client.
+
+- Sur la page « Autoriser », un **superadmin** voit en tête de liste l'option **« Tous les clients »**. Personne d'autre ne la voit, et le serveur la refuse à tout autre rôle.
+- Le code et les jetons portent alors `tenant_id = NULL` (migration 028 : `DROP NOT NULL` sur `oauth_codes.tenant_id` et `oauth_jetons.tenant_id`).
+- À chaque appel, `resoudreAppelant` exige que la personne soit **toujours superadmin et active**. L'appel tourne alors en rôle `superadmin` (contexte RLS `tenant_id = 0`, comme l'écran du superadmin) : Claude voit exactement ce que le superadmin voit à l'écran, pas plus.
+- Choix du concepteur : l'interrupteur par client continue de régir les connexions liées à un client et les comptes clients ; il ne limite pas une connexion « Tous les clients », qui est l'accès du cabinet lui-même. Couper une telle connexion se fait dans « Applications connectées ».
+- Les paniers ne changent pas (§ 2). Chaque aperçu d'écriture affiche en tête le **client** concerné (déduit de la SCI, de l'immeuble, du lot ou du bail visé). `creer_immeuble` exige déjà une SCI, donc le client est toujours déterminé.
+- Trace : `details.tous_clients = true` dans `audit_logs`. « Applications connectées » affiche « Tous les clients ».
