@@ -237,6 +237,26 @@ describe.sequential('indexations_a_venir', () => {
     } finally { await reglerBails(1, null) }
   })
 
+  it('dates irreelles refusees (pas de report de jours ou de mois)', async () => {
+    for (const [du, au] of [['2026-02-30', '2026-03-10'], ['2026-13-01', '2026-12-31'], ['0001-01-01', '2026-01-01'], ['2026-01-01', '2026-02-31']]) {
+      expect((await appeler(aA, 'indexations_a_venir', { du, au })).erreur, `${du} ${au}`).toMatch(/invalide/)
+    }
+    expect((await appeler(aA, 'encaissements', { du: '2026-02-30' })).erreur).toMatch(/« du »/)
+    expect((await appeler(aA, 'encaissements', { au: '2026-13-01' })).erreur).toMatch(/« au »/)
+  })
+
+  it('un bail dont indexation_applicable est NULL est ignore', async () => {
+    await enSuperadmin((c) => c.query(`UPDATE baux SET indexation_applicable = NULL WHERE code LIKE '${M}-Bail-%'`))
+    try {
+      const c = (await appeler(aA, 'indexations_a_venir', { du: `${ANNEE}-01-01`, au: `${ANNEE}-01-31` })).contenu as any
+      expect(c.indexations.find((b: any) => b.bail_id === id.bailA)).toBeUndefined()
+      const m = (await appeler(aA, 'elements_manquants')).contenu as any
+      expect(m.baux.find((x: any) => x.id === id.bailA)?.manque ?? []).not.toContain('date de derniere indexation')
+    } finally {
+      await enSuperadmin((c) => c.query(`UPDATE baux SET indexation_applicable = true WHERE code LIKE '${M}-Bail-%'`))
+    }
+  })
+
   it('hors de la periode : vide', async () => {
     const c = (await appeler(aA, 'indexations_a_venir', { du: `${ANNEE}-06-01`, au: `${ANNEE}-06-30` })).contenu as any
     expect(c.indexations.find((b: any) => b.bail_id === id.bailA)).toBeUndefined()

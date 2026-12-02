@@ -135,7 +135,7 @@ const elementsManquants = {
     );
     const baux = await pool.query(
       `SELECT b.id, b.code AS libelle,
-              (b.indexation_applicable IS NOT FALSE AND b.last_indexation_date IS NULL
+              (b.indexation_applicable = true AND b.last_indexation_date IS NULL
                  AND NOT EXISTS (SELECT 1 FROM indexations ix WHERE ix.bail_id = b.id)) AS sans_indexation,
               (b.budget_charges_annuel IS NULL) AS sans_budget,
               (b.taxe_fonciere_annuelle IS NULL) AS sans_taxe
@@ -192,6 +192,15 @@ const impayes = {
 const dateLocale = (a: number, m: number, j: number) => ymd(new Date(a, m - 1, j)) as string;
 const parseYmd = (s: string) => new Date(Number(s.slice(0, 4)), Number(s.slice(5, 7)) - 1, Number(s.slice(8, 10)));
 
+/** Erreur francaise si `s` n'est pas une vraie date du calendrier (2026-02-30, 2026-13-01, annee hors 1900-2100). */
+function erreurDate(champ: string, s: string): string | null {
+  const d = parseYmd(s);
+  if (ymd(d) !== s || d.getFullYear() < 1900 || d.getFullYear() > 2100) {
+    return `La date « ${champ} » est invalide : « ${s} » n'est pas une date réelle (AAAA-MM-JJ, entre 1900 et 2100).`;
+  }
+  return null;
+}
+
 const indexationsAVenir = {
   nom: 'indexations_a_venir',
   description:
@@ -202,6 +211,8 @@ const indexationsAVenir = {
   }),
   lecture: true,
   async executer(_a: unknown, args: { du: string; au: string }): Promise<ResultatOutil> {
+    const invalide = erreurDate('du', args.du) ?? erreurDate('au', args.au);
+    if (invalide) return { contenu: null, erreur: invalide };
     if (args.du > args.au) return { contenu: null, erreur: 'La période est inversée : « du » doit précéder « au ».' };
     const jours = (parseYmd(args.au).getTime() - parseYmd(args.du).getTime()) / 86_400_000;
     if (jours > MAX_JOURS_PERIODE) return { contenu: null, erreur: 'La période est trop longue : 366 jours au plus.' };
@@ -224,13 +235,13 @@ const indexationsAVenir = {
          JOIN locataires LOC ON LOC.id = b.locataire_id
          JOIN indices i ON i.id = b.indice_id
          LEFT JOIN LATERAL (SELECT nouveau_loyer_ht FROM indexations WHERE bail_id = b.id ORDER BY indexation_date DESC LIMIT 1) last_ix ON true
-        WHERE b.status = 'actif' AND b.indexation_applicable IS NOT FALSE
+        WHERE b.status = 'actif' AND b.indexation_applicable = true
           AND b.indice_base_value IS NOT NULL AND b.indexation_date_month IS NOT NULL
         ORDER BY b.code, b.id`,
     );
 
-    const anneeDu = Number(args.du.slice(0, 4));
-    const anneeAu = Number(args.au.slice(0, 4));
+    const anneeDu = parseYmd(args.du).getFullYear();
+    const anneeAu = parseYmd(args.au).getFullYear();
     const indexations: unknown[] = [];
     for (const b of r.rows) {
       const derniere = ymd(b.derniere);
@@ -275,6 +286,8 @@ const encaissements = {
   }),
   lecture: true,
   async executer(a: any, args: { bail_id?: number; du?: string; au?: string }): Promise<ResultatOutil> {
+    const invalide = (args.du && erreurDate('du', args.du)) || (args.au && erreurDate('au', args.au));
+    if (invalide) return { contenu: null, erreur: invalide };
     if (args.du && args.au && args.du > args.au) return { contenu: null, erreur: 'La période est inversée : « du » doit précéder « au ».' };
     const query: Record<string, string> = args.bail_id ? { bail_id: String(args.bail_id) } : {};
     // Meme mois : le controleur filtre deja (year/month) ; sinon on filtre apres coup.
