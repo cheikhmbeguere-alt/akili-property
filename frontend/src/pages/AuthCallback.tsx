@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../hooks/useAuth'
+import { consommerRetourApresConnexion } from '../contexts/AuthContext'
 import toast from 'react-hot-toast'
 import { Spinner } from '../components/ui'
 
@@ -18,9 +19,18 @@ export default function AuthCallback() {
     const error = params.get('error')
 
     if (token) {
+      // On attend la session avant de naviguer : la page de consentement du
+      // connecteur Claude renverrait sinon vers la connexion.
       loginWithToken(token)
-      toast.success('Connexion Microsoft réussie')
-      navigate('/', { replace: true })
+        .then(() => {
+          toast.success('Connexion Microsoft réussie')
+          navigate(consommerRetourApresConnexion() ?? '/', { replace: true })
+        })
+        .catch(() => {
+          localStorage.removeItem('token')
+          toast.error('Erreur de connexion Microsoft')
+          navigate('/login', { replace: true })
+        })
     } else {
       const messages: Record<string, string> = {
         microsoft_auth_failed: "Échec de l'authentification Microsoft",

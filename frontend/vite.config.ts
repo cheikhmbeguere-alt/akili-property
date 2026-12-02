@@ -10,7 +10,10 @@ export default defineConfig({
       '/api': {
         target: 'http://localhost:3000',
         changeOrigin: true
-      }
+      },
+      // Connecteur Claude : OAuth à la racine du serveur (comme en production)
+      '/oauth': { target: 'http://localhost:3000', changeOrigin: true },
+      '/.well-known/oauth-': { target: 'http://localhost:3000', changeOrigin: true },
     }
   }
 })

@@ -38,6 +38,7 @@ import cadastreRoutes from './routes/cadastre.routes';
 import logosClientsRoutes from './routes/logos-clients.routes';
 import pilotClientsRoutes from './routes/pilot-clients.routes';
 import consoleRoutes from './console/routes';
+import connecteurOAuthRoutes from './connecteur/oauth/routes';
 
 // Configuration
 dotenv.config();
@@ -70,6 +71,11 @@ app.use(helmet({
 // origine inconnue), le limiteur et l'authentification : la signature est la
 // seule porte, sans CONSOLE_CLE les routes répondent 404.
 app.use('/api/console/v1', consoleRoutes);
+
+// Connecteur Claude : OAuth (/.well-known/oauth-*, /oauth/*). Monté AVANT le
+// CORS pour la même raison (les serveurs de Claude et certains clients MCP
+// envoient une origine hors liste) ; lecteurs de corps posés route par route.
+app.use(connecteurOAuthRoutes);
 
 // CORS
 const allowedOrigins = [

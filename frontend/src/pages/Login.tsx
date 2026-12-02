@@ -1,5 +1,7 @@
 import { useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../hooks/useAuth'
+import { consommerRetourApresConnexion } from '../contexts/AuthContext'
 import toast from 'react-hot-toast'
 
 export default function Login() {
@@ -7,6 +9,7 @@ export default function Login() {
   const [password, setPassword] = useState('')
   const [loading, setLoading] = useState(false)
   const { login } = useAuth()
+  const navigate = useNavigate()
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -14,6 +17,9 @@ export default function Login() {
     try {
       await login(email, password)
       toast.success('Connexion réussie')
+      // Venue de la page de consentement du connecteur Claude : on y retourne.
+      const retour = consommerRetourApresConnexion()
+      if (retour) navigate(retour, { replace: true })
     } catch (error: any) {
       toast.error(error.response?.data?.error || 'Erreur de connexion')
     } finally {
