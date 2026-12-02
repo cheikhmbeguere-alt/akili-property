@@ -4,7 +4,6 @@ import { appelerControleur, type ReponseControleur } from './contexte';
 import { enregistrer, type ResultatOutil } from './outils';
 import { getEtatLocatif } from '../../controllers/etat_locatif.controller';
 import { getImpayesReport } from '../../controllers/impayes.controller';
-import { getBauxAIndexer } from '../../controllers/indexation.controller';
 import { getAllEncaissements } from '../../controllers/encaissements.controller';
 
 // Outils de lecture du connecteur Claude (spec § 7). Ils tournent dans la
@@ -12,6 +11,8 @@ import { getAllEncaissements } from '../../controllers/encaissements.controller'
 // ici que ce qu'elle voit a l'ecran. Aucun ne modifie quoi que ce soit.
 
 const MAX_RECHERCHE = 20;
+const MAX_LISTE = 100;
+const MAX_JOURS_PERIODE = 366;
 const DATE = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Date attendue au format AAAA-MM-JJ.');
 
 /** Date SQL (objet Date local ou texte) en AAAA-MM-JJ. */
@@ -154,16 +155,21 @@ const elementsManquants = {
       rows
         .map((r) => ({ id: r.id, libelle: r.libelle, manque: regles.filter(([col]) => r[col]).map(([, m]) => m) }))
         .filter((e) => e.manque.length > 0);
+    const plafonner = (l: Manque[]) => ({ liste: l.slice(0, MAX_LISTE), tronque: l.length > MAX_LISTE });
+    const l = plafonner(liste(lots.rows, [['sans_surface', 'surface'], ['sans_type', 'type'], ['sans_bail', 'bail actif']]));
+    const b = plafonner(liste(baux.rows, [
+      ['sans_indexation', 'date de derniere indexation'],
+      ['sans_budget', 'budget de charges annuel'],
+      ['sans_taxe', 'taxe fonciere annuelle'],
+    ]));
+    const loc = plafonner(locataires.rows.map((r) => ({ id: r.id, libelle: r.libelle, manque: ['e-mail'] })));
 
     return {
       contenu: {
-        lots: liste(lots.rows, [['sans_surface', 'surface'], ['sans_type', 'type'], ['sans_bail', 'bail actif']]),
-        baux: liste(baux.rows, [
-          ['sans_indexation', 'date de derniere indexation'],
-          ['sans_budget', 'budget de charges annuel'],
-          ['sans_taxe', 'taxe fonciere annuelle'],
-        ]),
-        locataires: locataires.rows.map((r) => ({ id: r.id, libelle: r.libelle, manque: ['e-mail'] })),
+        lots: l.liste,
+        baux: b.liste,
+        locataires: loc.liste,
+        tronque: { lots: l.tronque, baux: b.tronque, locataires: loc.tronque },
       },
     };
   },
@@ -180,22 +186,77 @@ const impayes = {
   },
 };
 
+const dateLocale = (a: number, m: number, j: number) => ymd(new Date(a, m - 1, j)) as string;
+const parseYmd = (s: string) => new Date(Number(s.slice(0, 4)), Number(s.slice(5, 7)) - 1, Number(s.slice(8, 10)));
+
 const indexationsAVenir = {
   nom: 'indexations_a_venir',
   description:
-    'Indexations de loyer dues sur une période, avec l\'indice et le nouveau loyer calculés. À utiliser pour préparer les indexations ; elles ne sont pas appliquées par cet outil.',
+    'Indexations de loyer qui tombent dans une période (366 jours au plus, futur compris), avec l\'indice et le loyer actuel. À utiliser pour préparer les indexations d\'un mois ; elles ne sont pas appliquées par cet outil.',
   schema: z.object({
     du: DATE.describe('Début de la période (AAAA-MM-JJ).'),
     au: DATE.describe('Fin de la période (AAAA-MM-JJ).'),
   }),
   lecture: true,
-  async executer(a: any, args: { du: string; au: string }): Promise<ResultatOutil> {
+  async executer(_a: unknown, args: { du: string; au: string }): Promise<ResultatOutil> {
     if (args.du > args.au) return { contenu: null, erreur: 'La période est inversée : « du » doit précéder « au ».' };
-    const r = resultatControleur(await appelerControleur(a, getBauxAIndexer as any, {}));
-    if (r.erreur) return r;
-    const indexations = (r.contenu as any[])
-      .map((b) => ({ ...b, date_prevue: ymd(b.date_prevue), last_indexation_date: ymd(b.last_indexation_date), start_date: ymd(b.start_date) }))
-      .filter((b) => b.date_prevue && b.date_prevue >= args.du && b.date_prevue <= args.au);
+    const jours = (parseYmd(args.au).getTime() - parseYmd(args.du).getTime()) / 86_400_000;
+    if (jours > MAX_JOURS_PERIODE) return { contenu: null, erreur: 'La période est trop longue : 366 jours au plus.' };
+
+    // Memes regles que l'ecran Indexations (indexation.controller) : bail actif, indexation applicable,
+    // indice et valeur de base connus ; annuelle = pas encore indexe cette annee-la, triennale = 3 ans ecoules.
+    const r = await pool.query(
+      `SELECT b.id AS bail_id, b.code, b.start_date, b.end_date, b.indexation_date_month AS mois,
+              COALESCE(b.indexation_date_day, 1) AS jour,
+              COALESCE(b.indexation_frequency, 'annuelle') AS frequence,
+              COALESCE(b.last_indexation_date, (SELECT MAX(ix.indexation_date) FROM indexations ix WHERE ix.bail_id = b.id)) AS derniere,
+              COALESCE(last_ix.nouveau_loyer_ht, b.loyer_ht) AS loyer_actuel,
+              i.id AS indice_id, i.code AS indice_code, i.name AS indice_nom, b.indice_base_value,
+              CASE WHEN LOC.type = 'entreprise' THEN LOC.company_name
+                   ELSE TRIM(COALESCE(LOC.first_name, '') || ' ' || COALESCE(LOC.last_name, '')) END AS locataire,
+              (SELECT s.name FROM sci_immeuble si JOIN sci s ON s.id = si.sci_id
+                WHERE si.immeuble_id = l.immeuble_id ORDER BY s.id LIMIT 1) AS sci
+         FROM baux b
+         JOIN lots l ON l.id = b.lot_id
+         JOIN locataires LOC ON LOC.id = b.locataire_id
+         JOIN indices i ON i.id = b.indice_id
+         LEFT JOIN LATERAL (SELECT nouveau_loyer_ht FROM indexations WHERE bail_id = b.id ORDER BY indexation_date DESC LIMIT 1) last_ix ON true
+        WHERE b.status = 'actif' AND b.indexation_applicable IS NOT FALSE
+          AND b.indice_base_value IS NOT NULL AND b.indexation_date_month IS NOT NULL
+        ORDER BY b.code, b.id`,
+    );
+
+    const anneeDu = Number(args.du.slice(0, 4));
+    const anneeAu = Number(args.au.slice(0, 4));
+    const indexations: unknown[] = [];
+    for (const b of r.rows) {
+      const derniere = ymd(b.derniere);
+      const debut = ymd(b.start_date);
+      const fin = ymd(b.end_date);
+      for (let a = anneeDu; a <= anneeAu; a++) {
+        const mois = Number(b.mois);
+        const jour = Math.min(Number(b.jour), new Date(a, mois, 0).getDate());
+        const date = dateLocale(a, mois, jour);
+        if (date < args.du || date > args.au) continue;
+        if (debut && date < debut) continue;
+        if (fin && date > fin) continue;
+        if (derniere) {
+          const an = Number(derniere.slice(0, 4));
+          const due = b.frequence === 'triennale' ? an + 3 <= a : an < a;
+          if (!due) continue;
+        }
+        indexations.push({
+          bail_id: b.bail_id,
+          code: b.code,
+          locataire: b.locataire,
+          sci: b.sci ?? null,
+          date_prevue: date,
+          frequence: b.frequence,
+          loyer_actuel: Number(b.loyer_actuel),
+          indice: { id: b.indice_id, code: b.indice_code, nom: b.indice_nom, base: Number(b.indice_base_value) },
+        });
+      }
+    }
     return { contenu: { indexations, note: 'À appliquer depuis l\'écran Indexations.' } };
   },
 };
@@ -212,7 +273,12 @@ const encaissements = {
   lecture: true,
   async executer(a: any, args: { bail_id?: number; du?: string; au?: string }): Promise<ResultatOutil> {
     if (args.du && args.au && args.du > args.au) return { contenu: null, erreur: 'La période est inversée : « du » doit précéder « au ».' };
-    const query = args.bail_id ? { bail_id: String(args.bail_id) } : {};
+    const query: Record<string, string> = args.bail_id ? { bail_id: String(args.bail_id) } : {};
+    // Meme mois : le controleur filtre deja (year/month) ; sinon on filtre apres coup.
+    if (args.du && args.au && args.du.slice(0, 7) === args.au.slice(0, 7)) {
+      query.year = String(Number(args.du.slice(0, 4)));
+      query.month = String(Number(args.du.slice(5, 7)));
+    }
     const r = resultatControleur(await appelerControleur(a, getAllEncaissements as any, { query }));
     if (r.erreur) return r;
     const lignes = (r.contenu as any[])

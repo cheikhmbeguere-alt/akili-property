@@ -194,14 +194,47 @@ describe.sequential('impayes', () => {
 })
 
 describe.sequential('indexations_a_venir', () => {
+  const pad = (n: number) => String(n).padStart(2, '0')
+  const prochain = (() => {
+    const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() + 1)
+    return { a: d.getFullYear(), m: d.getMonth() + 1 }
+  })()
+  const du = `${prochain.a}-${pad(prochain.m)}-01`
+  const au = `${prochain.a}-${pad(prochain.m)}-28`
+  const reglerBails = (mois: number, derniere: string | null) =>
+    enSuperadmin((c) => c.query(
+      `UPDATE baux SET indexation_date_month = $1, indexation_date_day = 10, last_indexation_date = $2 WHERE code LIKE '${M}-Bail-%'`,
+      [mois, derniere],
+    ))
+
   it('liste le bail de A du et au, avec la mention, rien de B', async () => {
     const r = await appeler(aA, 'indexations_a_venir', { du: `${ANNEE}-01-01`, au: `${ANNEE}-01-31` })
     expect(r.erreur).toBeUndefined()
     const c = r.contenu as any
-    expect(c.indexations.some((b: any) => b.bail_id === id.bailA)).toBe(true)
+    const x = c.indexations.find((b: any) => b.bail_id === id.bailA)
+    expect(x).toMatchObject({ date_prevue: `${ANNEE}-01-15`, loyer_actuel: 1000, indice: { base: 100 } })
     expect(c.indexations.some((b: any) => b.bail_id === id.bailB)).toBe(false)
     expect(c.note).toBe('À appliquer depuis l\'écran Indexations.')
     expect(JSON.stringify(c)).not.toMatch(FUITE_B)
+  })
+
+  it('un bail du le mois prochain apparait pour une periode future, rien de B', async () => {
+    await reglerBails(prochain.m, null)
+    try {
+      const c = (await appeler(aA, 'indexations_a_venir', { du, au })).contenu as any
+      const x = c.indexations.find((b: any) => b.bail_id === id.bailA)
+      expect(x.date_prevue).toBe(`${prochain.a}-${pad(prochain.m)}-10`)
+      expect(c.indexations.some((b: any) => b.bail_id === id.bailB)).toBe(false)
+      expect(JSON.stringify(c)).not.toMatch(FUITE_B)
+    } finally { await reglerBails(1, null) }
+  })
+
+  it('un bail deja indexe pour cet anniversaire n apparait pas', async () => {
+    await reglerBails(prochain.m, `${prochain.a}-01-02`)
+    try {
+      const c = (await appeler(aA, 'indexations_a_venir', { du, au })).contenu as any
+      expect(c.indexations.find((b: any) => b.bail_id === id.bailA)).toBeUndefined()
+    } finally { await reglerBails(1, null) }
   })
 
   it('hors de la periode : vide', async () => {
@@ -209,10 +242,49 @@ describe.sequential('indexations_a_venir', () => {
     expect(c.indexations.find((b: any) => b.bail_id === id.bailA)).toBeUndefined()
   })
 
-  it('periode inversee ou date invalide refusees', async () => {
+  it('periode inversee, trop longue ou date invalide refusees', async () => {
     expect(() => outil('indexations_a_venir')!.schema.parse({ du: 'demain', au: '2026-01-01' })).toThrow()
-    const r = await appeler(aA, 'indexations_a_venir', { du: '2026-02-01', au: '2026-01-01' })
-    expect(r.erreur).toMatch(/période/i)
+    expect((await appeler(aA, 'indexations_a_venir', { du: '2026-02-01', au: '2026-01-01' })).erreur).toMatch(/période/i)
+    expect((await appeler(aA, 'indexations_a_venir', { du: '2026-01-01', au: '2027-01-03' })).erreur).toMatch(/366/)
+    expect((await appeler(aA, 'indexations_a_venir', { du: '2026-01-01', au: '2027-01-02' })).erreur).toBeUndefined()
+  })
+})
+
+describe.sequential('editeur limite a une SCI', () => {
+  it('rechercher et elements_manquants ne montrent pas l autre SCI du meme client', async () => {
+    const autre = await creerSciImmeuble(M, 'A2', t.A)
+    await creerLot(autre.immeuble, 'L9', 'Lot A-autre', 0, null)
+    const editeur = await creerCompte(M, 'editeur-a', 'editor', t.A)
+    await rawPool.query(`INSERT INTO user_sci_permissions (user_id, sci_id) VALUES ($1, $2)`, [editeur, id.sciA])
+    const e = await appelantReel(await inscrire(M + 'e'), editeur, t.A)
+    const rech = (await appeler(e, 'rechercher', { terme: 'Lot A', type: 'lot' })).contenu as any
+    expect(rech.resultats.map((x: any) => x.libelle).join('|')).toContain('Lot A1')
+    expect(JSON.stringify(rech)).not.toContain('Lot A-autre')
+    const man = (await appeler(e, 'elements_manquants')).contenu as any
+    expect(JSON.stringify(man)).not.toContain('Lot A-autre')
+    expect(man.lots.find((x: any) => x.id === id.lotA2)).toBeDefined()
+    // l'admin du meme client voit les deux
+    expect(JSON.stringify((await appeler(aA, 'elements_manquants')).contenu)).toContain('Lot A-autre')
+  })
+})
+
+describe.sequential('elements_manquants : plafond', () => {
+  it('100 entrees par liste au plus, avec un drapeau tronque', async () => {
+    await enSuperadmin(async (c) => {
+      const imm = await c.query<{ immeuble_id: number }>(`SELECT immeuble_id FROM lots WHERE id = $1`, [id.lotA1])
+      await c.query(
+        `INSERT INTO lots (immeuble_id, code, name, surface, type)
+         SELECT $1, 'P' || g, 'Plafond ' || g, 0, NULL FROM generate_series(1, 101) g`,
+        [imm.rows[0].immeuble_id],
+      )
+    })
+    try {
+      const c = (await appeler(aA, 'elements_manquants')).contenu as any
+      expect(c.lots).toHaveLength(100)
+      expect(c.tronque).toEqual({ lots: true, baux: false, locataires: false })
+    } finally {
+      await enSuperadmin((c) => c.query(`DELETE FROM lots WHERE name LIKE 'Plafond %'`))
+    }
   })
 })
 
@@ -233,6 +305,13 @@ describe.sequential('encaissements', () => {
   it('filtre du / au', async () => {
     const c = (await appeler(aA, 'encaissements', { du: `${ANNEE}-01-01`, au: `${ANNEE}-12-31` })).contenu as any
     expect(c.encaissements.map((e: any) => Number(e.amount))).toEqual([500])
+  })
+
+  it('du et au dans le meme mois : meme resultat', async () => {
+    const c = (await appeler(aA, 'encaissements', { du: `${ANNEE}-03-01`, au: `${ANNEE}-03-31` })).contenu as any
+    expect(c.encaissements.map((e: any) => Number(e.amount))).toEqual([500])
+    const v = (await appeler(aA, 'encaissements', { du: `${ANNEE}-04-01`, au: `${ANNEE}-04-30` })).contenu as any
+    expect(v.encaissements).toHaveLength(0)
   })
 })
 
