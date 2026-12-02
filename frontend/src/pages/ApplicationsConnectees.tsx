@@ -6,7 +6,7 @@ import { PageHeader, EmptyState, Spinner } from '../components/ui'
 
 interface Connexion {
   famille: string
-  client: string
+  client: string | null
   tenant: string | null
   cree_le: string
   dernier_usage: string | null
@@ -25,7 +25,7 @@ export default function ApplicationsConnectees() {
   })
 
   const couper = async (c: Connexion) => {
-    if (!window.confirm(`Couper la connexion de ${c.client} ? L'application ne pourra plus agir avec votre compte.`)) return
+    if (!window.confirm(`Couper la connexion de ${c.client || 'Claude'} ? L'application ne pourra plus agir avec votre compte.`)) return
     try {
       await connecteurAPI.couper(c.famille)
       toast.success('Connexion coupée')
@@ -54,7 +54,7 @@ export default function ApplicationsConnectees() {
             <tbody>
               {data.map(c => (
                 <tr key={c.famille} className="table-row-hover">
-                  <td className="font-medium text-neutral-900">{c.client}</td>
+                  <td className="font-medium text-neutral-900">{c.client || 'Claude'}</td>
                   <td>{c.tenant ?? 'Non précisé'}</td>
                   <td className="tabular-nums">{fmtDate(c.cree_le)}</td>
                   <td className="tabular-nums">{c.dernier_usage ? fmtDate(c.dernier_usage) : 'Jamais'}</td>

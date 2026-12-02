@@ -18,6 +18,15 @@ const ACTION_LABELS: Record<string, { label: string; cls: string }> = {
   encaissement:       { label: 'Encaissement',        cls: 'badge-actif' },
   lettrage:           { label: 'Lettrage',            cls: 'badge-info' },
   indexation:         { label: 'Indexation',          cls: 'badge-info' },
+  // Ecritures du connecteur Claude (une action par outil).
+  'mcp:creer_immeuble':     { label: 'Immeuble créé via Claude',      cls: 'badge-actif' },
+  'mcp:creer_lot':          { label: 'Lot créé via Claude',           cls: 'badge-actif' },
+  'mcp:creer_locataire':    { label: 'Locataire créé via Claude',     cls: 'badge-actif' },
+  'mcp:creer_bail':         { label: 'Bail créé via Claude',          cls: 'badge-actif' },
+  'mcp:completer_lot':      { label: 'Lot complété via Claude',       cls: 'badge-info' },
+  'mcp:completer_locataire':{ label: 'Locataire complété via Claude', cls: 'badge-info' },
+  'mcp:completer_bail':     { label: 'Bail complété via Claude',      cls: 'badge-info' },
+  'mcp:modifier_bail':      { label: 'Bail modifié via Claude',       cls: 'badge-info' },
 }
 
 const ENTITY_LABELS: Record<string, string> = {
