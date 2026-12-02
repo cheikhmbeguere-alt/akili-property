@@ -1,5 +1,7 @@
 // Migration 027 : interrupteur tenants.connecteur_claude et tables OAuth du connecteur Claude.
 import { describe, it, expect, afterAll } from 'vitest'
+import { execFileSync } from 'node:child_process'
+import { join } from 'node:path'
 import { rawPool } from '../../src/config/database'
 
 const SLUG = `test-connecteur-${Date.now()}`
@@ -53,5 +55,23 @@ describe('migration 027 connecteur Claude', () => {
     )
     expect(rows).toHaveLength(1)
     expect(rows[0].indexdef).toMatch(/\(tenant_id\)/)
+  })
+})
+
+describe('migration 028 option Tous les clients', () => {
+  const colonnes = async () =>
+    (await rawPool.query(
+      `SELECT table_name, is_nullable FROM information_schema.columns
+        WHERE table_name IN ('oauth_codes', 'oauth_jetons') AND column_name = 'tenant_id' ORDER BY table_name`,
+    )).rows
+
+  it('tenant_id accepte NULL sur oauth_codes et oauth_jetons, et la migration se rejoue sans effet', async () => {
+    const fichier = join(__dirname, '../../src/migrations/028_connecteur_tous_clients.sql')
+    const base = process.env.DB_NAME || 'property_connecteur'
+    for (let i = 0; i < 2; i++) execFileSync('psql', ['-d', base, '-v', 'ON_ERROR_STOP=1', '-q', '-1', '-f', fichier])
+    expect(await colonnes()).toEqual([
+      { table_name: 'oauth_codes', is_nullable: 'YES' },
+      { table_name: 'oauth_jetons', is_nullable: 'YES' },
+    ])
   })
 })

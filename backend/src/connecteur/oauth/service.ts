@@ -57,7 +57,8 @@ export async function inscrireClient(nom: string, redirectUris: string[]): Promi
 export async function emettreCode(p: {
   clientId: string;
   userId: number;
-  tenantId: number;
+  /** null = « Tous les clients » (superadmin seulement, controle par la route et par le contexte MCP). */
+  tenantId: number | null;
   redirectUri: string;
   codeChallenge: string;
   resource: string;
@@ -76,7 +77,7 @@ export async function emettreCode(p: {
   if (typeof p.codeChallenge !== 'string' || !DEFI_PKCE.test(p.codeChallenge)) {
     throw new ErreurOAuth('invalid_request', 'PKCE S256 obligatoire.');
   }
-  if (!Number.isInteger(p.userId) || !Number.isInteger(p.tenantId)) {
+  if (!Number.isInteger(p.userId) || (p.tenantId !== null && !Number.isInteger(p.tenantId))) {
     throw new ErreurOAuth('invalid_request', 'Utilisateur ou client manquant.');
   }
 
@@ -91,7 +92,8 @@ export async function emettreCode(p: {
 
 // ── Jetons ───────────────────────────────────────────────────────────────────
 
-type Connexion = { famille: string; clientId: string; userId: number; tenantId: number };
+/** `tenantId` null = connexion « Tous les clients » (spec § 14). */
+type Connexion = { famille: string; clientId: string; userId: number; tenantId: number | null };
 
 /** Emet une paire acces + renouvellement dans la famille. Rend les jetons EN CLAIR, une seule fois. */
 async function emettreJetons(c: Connexion): Promise<Jetons> {
@@ -119,7 +121,11 @@ export async function revoquerFamille(famille: string): Promise<void> {
   await rawPool.query('UPDATE oauth_jetons SET revoque_le = now() WHERE famille = $1 AND revoque_le IS NULL', [famille]);
 }
 
-/** Coupe les connexions d'un client : toutes (`eteint`), ou celles des non superadmins (`cabinet`). */
+/**
+ * Coupe les connexions d'un client : toutes (`eteint`), ou celles des non superadmins (`cabinet`).
+ * Les connexions « Tous les clients » (tenant_id NULL) ne sont pas touchees : elles se coupent
+ * dans « Applications connectees » (spec § 14).
+ */
 export async function revoquerTenant(tenantId: number, opts: { saufSuperadmins?: boolean } = {}): Promise<void> {
   // Mode `cabinet` : seuls les superadmins gardent l'acces, on ne coupe que les autres.
   const filtre = opts.saufSuperadmins
@@ -147,7 +153,7 @@ export async function echangerCode(p: {
   const { rows } = await rawPool.query<{
     client_id: string;
     user_id: number;
-    tenant_id: number;
+    tenant_id: number | null;
     redirect_uri: string;
     code_challenge: string;
     resource: string;
@@ -186,7 +192,7 @@ export async function renouveler(p: { refreshToken: string; clientId: string }):
     famille: string;
     client_id: string;
     user_id: number;
-    tenant_id: number;
+    tenant_id: number | null;
     revoque: boolean;
   }>(
     `SELECT type, famille, client_id, user_id, tenant_id, (revoque_le IS NOT NULL) AS revoque
@@ -241,10 +247,10 @@ export async function revoquer(jeton: string): Promise<void> {
  */
 export async function verifierAcces(
   jeton: string,
-): Promise<{ userId: number; tenantId: number; clientId: string } | null> {
+): Promise<{ userId: number; tenantId: number | null; clientId: string } | null> {
   if (!jeton) return null;
   const e = empreinte(jeton);
-  const { rows } = await rawPool.query<{ user_id: number; tenant_id: number; client_id: string }>(
+  const { rows } = await rawPool.query<{ user_id: number; tenant_id: number | null; client_id: string }>(
     `SELECT j.user_id, j.tenant_id, j.client_id
        FROM oauth_jetons j
       WHERE j.empreinte = $1 AND j.type = 'acces' AND j.revoque_le IS NULL AND j.expire_le > now()

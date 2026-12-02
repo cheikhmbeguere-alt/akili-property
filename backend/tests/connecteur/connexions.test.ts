@@ -27,7 +27,7 @@ const appel = (id: number, methode: string, chemin: string, corps?: unknown) =>
     body: corps ? JSON.stringify(corps) : undefined,
   })
 
-async function connecter(userId: number, tenantId: number) {
+async function connecter(userId: number, tenantId: number | null) {
   const verifier = randomBytes(32).toString('base64url')
   const challenge = createHash('sha256').update(verifier).digest('base64url')
   const code = await emettreCode({ clientId, userId, tenantId, redirectUri: RETOUR, codeChallenge: challenge, resource: RESSOURCE })
@@ -146,5 +146,29 @@ describe('interrupteur et applications connectees', () => {
     expect(l.length).toBeGreaterThan(0)
     expect((await appel(sup, 'DELETE', `/tenants/${tA}/connexions`)).status).toBe(200)
     expect(await (await appel(sup, 'GET', `/tenants/${tA}/connexions`)).json()).toHaveLength(0)
+  })
+})
+
+describe('option Tous les clients (spec § 14)', () => {
+  it('mes-connexions : la connexion « tous » est listee avec tous_clients, et se coupe', async () => {
+    const j = await connecter(sup, null)
+    const liste = await (await appel(sup, 'GET', '/mes-connexions')).json()
+    const tous = liste.filter((c: any) => c.tous_clients)
+    expect(tous).toHaveLength(1)
+    expect(tous[0].tenant).toBeNull()
+    expect(liste.filter((c: any) => !c.tous_clients).every((c: any) => c.tous_clients === false)).toBe(true)
+    expect((await appel(sup, 'DELETE', `/mes-connexions/${tous[0].famille}`)).status).toBe(200)
+    expect(await verifierAcces(j.access_token)).toBeNull()
+  })
+
+  it('eteindre ou couper un client ne touche pas une connexion « tous »', async () => {
+    const j = await connecter(sup, null)
+    await appel(sup, 'PUT', `/tenants/${tA}`, { mode: 'eteint' })
+    expect((await appel(sup, 'DELETE', `/tenants/${tA}/connexions`)).status).toBe(200)
+    await appel(sup, 'PUT', `/tenants/${tA}`, { mode: 'client' })
+    expect(await verifierAcces(j.access_token)).toMatchObject({ userId: sup, tenantId: null })
+    // Elle n'apparait pas parmi les connexions d'un client.
+    const duClient = await (await appel(sup, 'GET', `/tenants/${tA}/connexions`)).json()
+    expect(duClient.some((c: any) => c.user_id === sup && c.tenant_id === null)).toBe(false)
   })
 })

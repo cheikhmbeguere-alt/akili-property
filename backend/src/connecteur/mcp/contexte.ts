@@ -14,11 +14,19 @@ import { verifierAcces } from '../oauth/service';
 export type Appelant = {
   userId: number;
   email: string;
-  role: 'admin' | 'editor' | 'viewer';
-  tenantId: number;
-  /** Vrai si le compte est superadmin : ses appels tournent en `admin` du client lie au jeton. */
+  /** `superadmin` seulement pour une connexion « Tous les clients » (spec § 14). */
+  role: 'admin' | 'editor' | 'viewer' | 'superadmin';
+  /** null = connexion « Tous les clients » : contexte RLS `tenant_id = 0`, comme l'ecran du superadmin. */
+  tenantId: number | null;
+  /**
+   * Vrai si le compte est superadmin : lie a un client, ses appels tournent en
+   * `admin` de ce client ; en « Tous les clients », en `superadmin`.
+   */
   superadminReel: boolean;
 };
+
+/** Vrai pour une connexion « Tous les clients » (spec § 14). */
+export const tousClients = (a: Appelant): boolean => a.tenantId === null;
 
 const ROLES_CLIENT = new Set(['admin', 'editor', 'viewer']);
 
@@ -27,7 +35,7 @@ const ROLES_CLIENT = new Set(['admin', 'editor', 'viewer']);
  * forcee : on le lit dans une transaction courte, en lecture seule, avec le
  * contexte superadmin (une connexion neuve, sans variable posee, ne le verrait pas).
  */
-async function lireCompteEtClient(userId: number, tenantId: number) {
+async function lireCompteEtClient(userId: number, tenantId: number | null) {
   const c = await rawPool.connect();
   try {
     await c.query('BEGIN READ ONLY');
@@ -62,6 +70,8 @@ async function lireCompteEtClient(userId: number, tenantId: number) {
  * compte non superadmin. Un superadmin est ramene au role `admin` du client
  * choisi au consentement : avec le role `superadmin`, la RLS et
  * `resolveRequestSciIds` laisseraient tout voir quel que soit `app.tenant_id`.
+ * Seule exception : un jeton « Tous les clients » (tenant NULL), qui tourne en
+ * `superadmin` tant que le compte l'est encore (spec § 14).
  */
 export async function resoudreAppelant(jetonBrut: string): Promise<Appelant | null> {
   const acces = await verifierAcces(jetonBrut);
@@ -70,6 +80,16 @@ export async function resoudreAppelant(jetonBrut: string): Promise<Appelant | nu
   const l = await lireCompteEtClient(acces.userId, acces.tenantId);
   // Comme authMiddleware : is_active NULL compte pour inactif.
   if (!l || !l.is_active) return null;
+
+  // « Tous les clients » (spec § 14) : la personne doit etre TOUJOURS superadmin
+  // (relu a chaque appel : un compte retrograde perd l'acces aussitot). Elle voit
+  // alors exactement ce que le superadmin voit a l'ecran. L'interrupteur par
+  // client ne s'applique pas : c'est l'acces du cabinet lui-meme.
+  if (acces.tenantId === null) {
+    if (l.role !== 'superadmin') return null;
+    return { userId: acces.userId, email: l.email, role: 'superadmin', tenantId: null, superadminReel: true };
+  }
+
   if (l.connecteur_claude !== 'cabinet' && l.connecteur_claude !== 'client') return null;
 
   if (l.role === 'superadmin') {
@@ -103,13 +123,14 @@ export async function executer<T>(a: Appelant, fn: () => Promise<T>): Promise<T>
       `SELECT set_config('app.user_id',   $1, true),
               set_config('app.user_role', $2, true),
               set_config('app.tenant_id', $3, true)`,
-      [String(a.userId), a.role, String(a.tenantId)],
+      [String(a.userId), a.role, String(a.tenantId ?? 0)],
     );
+    // tenant null (« Tous les clients ») : 0, comme dbContextMiddleware pour le superadmin.
     const ctx: RequestDbContext = {
       client,
       userId: String(a.userId),
       userRole: a.role,
-      tenantId: String(a.tenantId),
+      tenantId: String(a.tenantId ?? 0),
     };
     const resultat = await requestDbContext.run(ctx, fn);
     await client.query('COMMIT');

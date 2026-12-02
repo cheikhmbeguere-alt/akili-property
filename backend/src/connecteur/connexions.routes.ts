@@ -7,6 +7,8 @@
 //   GET    /mes-connexions            mes applications connectees
 //   DELETE /mes-connexions/:famille   couper l'une d'elles
 // oauth_* n'a pas de RLS : on filtre nous-memes par user_id / tenant_id.
+// Une connexion « Tous les clients » (tenant_id NULL) n'appartient a aucun client :
+// elle n'apparait que dans « mes-connexions » de son superadmin, qui la coupe la.
 import { Router, type Response } from 'express';
 import { authMiddleware, type AuthRequest } from '../middleware/auth.middleware';
 import pool, { rawPool } from '../config/database';
@@ -94,7 +96,9 @@ router.delete('/tenants/:id/connexions', async (req: AuthRequest, res: Response)
 router.get('/mes-connexions', async (req: AuthRequest, res: Response) => {
   try {
     const rows = await connexionsActives({ userId: req.user!.id });
-    res.json(rows.map(({ famille, client, tenant, cree_le, dernier_usage }) => ({ famille, client, tenant, cree_le, dernier_usage })));
+    // tenant_id NULL = connexion « Tous les clients » d'un superadmin (spec § 14).
+    res.json(rows.map(({ famille, client, tenant, tenant_id, cree_le, dernier_usage }) =>
+      ({ famille, client, tenant, tous_clients: tenant_id === null, cree_le, dernier_usage })));
   } catch (e) {
     console.error('connecteur mes-connexions error:', e);
     res.status(500).json({ error: 'Erreur serveur' });

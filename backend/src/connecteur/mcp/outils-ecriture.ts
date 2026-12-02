@@ -5,7 +5,7 @@ import { createImmeuble } from '../../controllers/immeubles.controller';
 import { createLot, updateLot } from '../../controllers/lots.controller';
 import { createLocataire, updateLocataire } from '../../controllers/locataires.controller';
 import { createBail, updateBail } from '../../controllers/baux.controller';
-import { appelerControleur, type Appelant } from './contexte';
+import { appelerControleur, tousClients, type Appelant } from './contexte';
 import { enregistrer, type Outil, type ResultatOutil } from './outils';
 import { LIBELLE_LOT, NOM_LOCATAIRE, resultatControleur, ymd } from './outils-lecture';
 import { consommer, empreinteInstantane, preparer } from './confirmation';
@@ -131,7 +131,10 @@ function outilEcriture<A extends Record<string, unknown>, E = undefined>(d: {
       const ligne = r.contenu as { id: number };
       await pool.query(
         `INSERT INTO audit_logs (user_id, action, entity_type, entity_id, details) VALUES ($1, $2, $3, $4, $5)`,
-        [a.userId, `mcp:${d.nom}`, d.entite, ligne.id, JSON.stringify({ via: 'claude', superadmin: a.superadminReel })],
+        [
+          a.userId, `mcp:${d.nom}`, d.entite, ligne.id,
+          JSON.stringify({ via: 'claude', superadmin: a.superadminReel, ...(tousClients(a) ? { tous_clients: true } : {}) }),
+        ],
       );
       return { contenu: { enregistre: true, [d.entite]: ligne } };
     },
@@ -141,6 +144,32 @@ function outilEcriture<A extends Record<string, unknown>, E = undefined>(d: {
 /** Les champs fournis (hors identifiant), dans l'ordre du schema. */
 const champsFournis = (args: Record<string, unknown>, id: string) =>
   Object.entries(args).filter(([k, v]) => k !== id && v !== undefined) as [string, unknown][];
+
+// ─── Client (tenant) concerne, en tete de chaque apercu (spec § 14) ───────────
+
+/** Client d'un immeuble (expression SQL de son id) : celui de sa premiere SCI, comme createImmeuble, sinon le sien. */
+const TENANT_IMMEUBLE = (immeuble: string) => `COALESCE(
+  (SELECT s.tenant_id FROM sci_immeuble si JOIN sci s ON s.id = si.sci_id
+    WHERE si.immeuble_id = ${immeuble} ORDER BY si.sci_id LIMIT 1),
+  (SELECT IM2.tenant_id FROM immeubles IM2 WHERE IM2.id = ${immeuble}))`;
+
+const TENANT_DE: Record<'sci' | 'immeuble' | 'lot' | 'bail' | 'locataire', string> = {
+  sci: `(SELECT tenant_id FROM sci WHERE id = $1)`,
+  immeuble: TENANT_IMMEUBLE('$1'),
+  lot: TENANT_IMMEUBLE('(SELECT immeuble_id FROM lots WHERE id = $1)'),
+  bail: TENANT_IMMEUBLE('(SELECT l.immeuble_id FROM baux b JOIN lots l ON l.id = b.lot_id WHERE b.id = $1)'),
+  locataire: `(SELECT tenant_id FROM locataires WHERE id = $1)`,
+};
+
+/**
+ * Nom du client (tenant) auquel appartient l'objet vise, ou null s'il n'en a
+ * pas encore (locataire cree par le superadmin, rattache a son premier bail).
+ * Lu sous RLS, comme le reste : l'objet a deja ete trouve visible.
+ */
+async function clientDe(quoi: keyof typeof TENANT_DE, idObjet: number): Promise<string | null> {
+  const r = await pool.query<{ nom: string }>(`SELECT name AS nom FROM tenants WHERE id = ${TENANT_DE[quoi]}`, [idObjet]);
+  return r.rows[0]?.nom ?? null;
+}
 
 // ─── Creer ───────────────────────────────────────────────────────────────────
 
@@ -170,7 +199,7 @@ const creerImmeuble = outilEcriture<{ sci_id: number; code: string; [k: string]:
     const pris = await pool.query(`SELECT 1 FROM immeubles WHERE code = $1`, [args.code]);
     if (pris.rows.length) return { erreur: `Le code d'immeuble ${args.code} existe déjà.` };
     const { sci_id: _s, ...immeuble } = args;
-    return { apercu: { action: 'Créer un immeuble', sci: sci.rows[0].name, immeuble } };
+    return { apercu: { client: await clientDe('sci', args.sci_id), action: 'Créer un immeuble', sci: sci.rows[0].name, immeuble } };
   },
   async ecrire(a, { sci_id, ...corps }) {
     return resultatControleur(
@@ -210,7 +239,7 @@ const creerLot = outilEcriture<{ immeuble_id: number; code: string; [k: string]:
     const pris = await pool.query(`SELECT 1 FROM lots WHERE immeuble_id = $1 AND code = $2`, [args.immeuble_id, args.code]);
     if (pris.rows.length) return { erreur: `Le lot ${args.code} existe déjà dans cet immeuble.` };
     const { immeuble_id: _i, ...lot } = args;
-    return { apercu: { action: 'Créer un lot', immeuble: im.rows[0].name, lot } };
+    return { apercu: { client: await clientDe('immeuble', args.immeuble_id), action: 'Créer un lot', immeuble: im.rows[0].name, lot } };
   },
   async ecrire(a, args) {
     return resultatControleur(await appelerControleur(a, createLot as any, { body: args }), 'écriture');
@@ -249,7 +278,7 @@ const creerLocataire = outilEcriture<ArgsLocataire>({
       confirmation: CONFIRMATION,
     })
     .strict(),
-  async verifier(_a, args) {
+  async verifier(a, args) {
     if (args.type === 'entreprise' && !args.company_name) return { erreur: 'Une entreprise demande une raison sociale (company_name).' };
     if (args.type === 'particulier' && (!args.first_name || !args.last_name)) {
       return { erreur: 'Un particulier demande un prénom et un nom (first_name, last_name).' };
@@ -265,8 +294,14 @@ const creerLocataire = outilEcriture<ArgsLocataire>({
       args.type === 'entreprise' ? [args.company_name] : [args.first_name, args.last_name],
     );
     const homonymes = h.rows.map((r) => r.code);
+    // Connexion liee : le locataire prend le client du jeton (createLocataire).
+    // « Tous les clients » : comme a l'ecran du superadmin, il n'a pas de client
+    // avant son premier bail, qui lui donne celui du lot (createBail).
+    const client = tousClients(a)
+      ? { client: null, rattachement: 'Aucun client pour l\'instant : le locataire sera rattaché au client du lot de son premier bail.' }
+      : { client: (await pool.query<{ nom: string }>(`SELECT name AS nom FROM tenants WHERE id = $1`, [a.tenantId])).rows[0]?.nom ?? null };
     return {
-      apercu: { action: 'Créer un locataire', locataire: args, ...(homonymes.length ? { homonymes } : {}) },
+      apercu: { ...client, action: 'Créer un locataire', locataire: args, ...(homonymes.length ? { homonymes } : {}) },
       ...(homonymes.length
         ? { avertissement: `Homonyme déjà présent (${homonymes.join(', ')}). Vérifiez avec la personne qu'il ne s'agit pas du même locataire avant de confirmer.` }
         : {}),
@@ -365,8 +400,14 @@ const creerBail = outilEcriture<ArgsBail>({
       [args.lot_id],
     );
     if (!lot.rows.length) return { erreur: INTROUVABLE('Lot') };
-    const loc = await pool.query(`SELECT ${NOM_LOCATAIRE} AS nom FROM locataires LOC WHERE id = $1`, [args.locataire_id]);
+    const loc = await pool.query(`SELECT ${NOM_LOCATAIRE} AS nom, LOC.tenant_id FROM locataires LOC WHERE id = $1`, [args.locataire_id]);
     if (!loc.rows.length) return { erreur: INTROUVABLE('Locataire') };
+    // Meme regle que createBail, dite des l'apercu : un locataire deja rattache
+    // a un client ne peut pas louer un lot d'un autre client.
+    const tenantLot = (await pool.query<{ t: number | null }>(`SELECT ${TENANT_DE.lot} AS t`, [args.lot_id])).rows[0].t;
+    if (loc.rows[0].tenant_id !== null && tenantLot !== null && loc.rows[0].tenant_id !== tenantLot) {
+      return { erreur: 'Refusé : le locataire appartient à un autre client que le lot.' };
+    }
     const dates = verifierDates(args.start_date, args.end_date ?? null, args.franchise_start_date as string | undefined, args.franchise_end_date as string | undefined);
     if (dates) return { erreur: dates };
     const pris = await pool.query(`SELECT 1 FROM baux WHERE code = $1`, [args.code]);
@@ -374,7 +415,9 @@ const creerBail = outilEcriture<ArgsBail>({
     const chevauche = await chevauchement(args.lot_id, args.start_date, args.end_date ?? null);
     if (chevauche) return { erreur: chevauche };
     const { lot_id: _l, locataire_id: _lo, ...bail } = args;
-    return { apercu: { action: 'Créer un bail', lot: lot.rows[0].libelle, locataire: loc.rows[0].nom, bail } };
+    return {
+      apercu: { client: await clientDe('lot', args.lot_id), action: 'Créer un bail', lot: lot.rows[0].libelle, locataire: loc.rows[0].nom, bail },
+    };
   },
   async ecrire(a, args) {
     return resultatControleur(await appelerControleur(a, createBail as any, { body: args }), 'écriture');
@@ -396,6 +439,7 @@ async function verifierVides(
   args: Record<string, unknown>,
   cle: string,
   dejaRempli: (champ: string) => string,
+  quoiClient: 'lot' | 'locataire',
 ): Promise<Verification<Record<string, unknown>>> {
   const champs = champsFournis(args, cle);
   if (!champs.length) return { erreur: 'Indiquez au moins un champ à compléter.' };
@@ -408,7 +452,11 @@ async function verifierVides(
     if (!vide) return { erreur: dejaRempli(champ) };
   }
   const changements: Changement[] = champs.map(([champ, apres]) => ({ champ, avant: null, apres }));
-  return { apercu: { [quoi.toLowerCase()]: ligne.libelle, changements }, etat: ligne, instantane: ligne };
+  return {
+    apercu: { client: await clientDe(quoiClient, idObjet), [quoi.toLowerCase()]: ligne.libelle, changements },
+    etat: ligne,
+    instantane: ligne,
+  };
 }
 
 const completerLot = outilEcriture<{ lot_id: number; surface?: number; type?: string }>({
@@ -430,6 +478,7 @@ const completerLot = outilEcriture<{ lot_id: number; surface?: number; type?: st
          FROM lots l JOIN immeubles IM ON IM.id = l.immeuble_id WHERE l.id = $1 FOR UPDATE OF l`,
       args.lot_id, 'Lot', args, 'lot_id',
       (champ) => `Ce champ est déjà rempli (${champ}) ; le corriger se fait à l'écran.`,
+      'lot',
     ) as Promise<Verification<undefined>>;
   },
   async ecrire(a, { lot_id, ...corps }) {
@@ -459,6 +508,7 @@ const completerLocataire = outilEcriture<{ locataire_id: number; [k: string]: un
          FROM locataires LOC WHERE id = $1 FOR UPDATE`,
       args.locataire_id, 'Locataire', args, 'locataire_id',
       (champ) => `Ce champ est déjà rempli (${champ}) ; le corriger se fait à l'écran.`,
+      'locataire',
     ) as Promise<Verification<undefined>>;
   },
   async ecrire(a, { locataire_id, ...corps }) {
@@ -545,7 +595,11 @@ const completerBail = outilEcriture<{ bail_id: number; [k: string]: unknown }, B
       }
     }
     return {
-      apercu: { bail: bail.code, changements: champs.map(([champ, apres]) => ({ champ, avant: null, apres })) },
+      apercu: {
+        client: await clientDe('bail', bail.id),
+        bail: bail.code,
+        changements: champs.map(([champ, apres]) => ({ champ, avant: null, apres })),
+      },
       etat: bail,
       instantane: instantaneBail(bail),
     };
@@ -606,7 +660,7 @@ const modifierBail = outilEcriture<{ bail_id: number; [k: string]: unknown }, Ba
       .map(([champ, apres]) => ({ champ, avant: lisible(champ, bail[champ]), apres }))
       .filter((c) => c.avant !== c.apres);
     if (!changements.length) return { erreur: 'Aucun changement : les valeurs demandées sont déjà celles du bail.' };
-    return { apercu: { bail: bail.code, changements }, etat: bail, instantane: instantaneBail(bail) };
+    return { apercu: { client: await clientDe('bail', bail.id), bail: bail.code, changements }, etat: bail, instantane: instantaneBail(bail) };
   },
   ecrire(a, args, bail) {
     return majBail(a, bail, champsFournis(args, 'bail_id'));

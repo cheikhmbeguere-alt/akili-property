@@ -11,6 +11,9 @@ import { RESSOURCE } from '../../src/connecteur/oauth/config'
 import { inscrireClient, emettreCode, echangerCode } from '../../src/connecteur/oauth/service'
 import { resoudreAppelant, executer, appelerControleur, type Appelant } from '../../src/connecteur/mcp/contexte'
 import { getLotById } from '../../src/controllers/lots.controller'
+import express from 'express'
+import type { AddressInfo } from 'node:net'
+import mcpRoute from '../../src/connecteur/mcp/route'
 
 const RETOUR = 'https://claude.ai/api/mcp/auth_callback'
 const MARQUE = 'test-contexte'
@@ -95,7 +98,7 @@ async function modeClient(tenantId: number, mode: string) {
 }
 
 /** Jeton d'acces reel, emis par le service OAuth, lie a ce client (tenant). */
-async function jeton(userId: number, tenantId: number): Promise<string> {
+async function jeton(userId: number, tenantId: number | null): Promise<string> {
   const verifier = randomBytes(32).toString('base64url')
   const challenge = createHash('sha256').update(verifier).digest('base64url')
   const code = await emettreCode({ clientId, userId, tenantId, redirectUri: RETOUR, codeChallenge: challenge, resource: RESSOURCE })
@@ -103,7 +106,7 @@ async function jeton(userId: number, tenantId: number): Promise<string> {
   return j.access_token
 }
 
-async function appelant(userId: number, tenantId: number): Promise<Appelant> {
+async function appelant(userId: number, tenantId: number | null): Promise<Appelant> {
   const a = await resoudreAppelant(await jeton(userId, tenantId))
   expect(a).not.toBeNull()
   return a!
@@ -317,5 +320,107 @@ describe.sequential('executer + appelerControleur : on voit ce que la personne v
     expect(connexionsPrises()).toBe(avant)
     const { rows } = await enSuperadmin((c) => c.query('SELECT description FROM lots WHERE id = $1', [lot.A1]))
     expect(rows[0].description).toBe('vu')
+  })
+})
+
+describe.sequential('option Tous les clients (spec § 14)', () => {
+  it('superadmin « tous » : role superadmin, tenant null, voit A et B', async () => {
+    const a = await appelant(u.superadmin, null)
+    expect(a).toEqual({
+      userId: u.superadmin,
+      email: `${MARQUE}-superadmin@exemple.fr`,
+      role: 'superadmin',
+      tenantId: null,
+      superadminReel: true,
+    })
+    expect((await lireLot(a, lot.A1)).status).toBe(200)
+    expect((await lireLot(a, lot.B1)).status).toBe(200)
+  })
+
+  it('variables RLS : role superadmin et tenant 0, comme l ecran du superadmin', async () => {
+    const a = await appelant(u.superadmin, null)
+    const r = await executer(a, async () => {
+      const { rows } = await pool.query(
+        `SELECT current_setting('app.user_id', true) AS u, current_setting('app.user_role', true) AS r,
+                current_setting('app.tenant_id', true) AS t`,
+      )
+      return rows[0]
+    })
+    expect(r).toEqual({ u: String(u.superadmin), r: 'superadmin', t: '0' })
+  })
+
+  it('l interrupteur d un client ne coupe pas une connexion « tous » (choix § 14)', async () => {
+    const j = await jeton(u.superadmin, null)
+    await modeClient(t.A, 'eteint')
+    try {
+      expect(await resoudreAppelant(j)).toMatchObject({ role: 'superadmin', tenantId: null })
+    } finally {
+      await modeClient(t.A, 'client')
+    }
+  })
+
+  it('jeton « tous » d un compte qui n est pas superadmin : null', async () => {
+    for (const userId of [u.adminA, u.editeurA]) {
+      expect(await resoudreAppelant(await jeton(userId, null))).toBeNull()
+    }
+  })
+
+  it('superadmin retrograde apres emission : null', async () => {
+    const j = await jeton(u.superadmin, null)
+    expect(await resoudreAppelant(j)).not.toBeNull()
+    await rawPool.query(`UPDATE users SET role = 'admin', tenant_id = $2 WHERE id = $1`, [u.superadmin, t.A])
+    try {
+      expect(await resoudreAppelant(j)).toBeNull()
+    } finally {
+      await rawPool.query(`UPDATE users SET role = 'superadmin', tenant_id = NULL WHERE id = $1`, [u.superadmin])
+    }
+    expect(await resoudreAppelant(j)).not.toBeNull()
+  })
+
+  it('superadmin desactive (ou statut inconnu) apres emission : null', async () => {
+    const j = await jeton(u.superadmin, null)
+    for (const v of [false, null]) {
+      await rawPool.query('UPDATE users SET is_active = $2 WHERE id = $1', [u.superadmin, v])
+      try {
+        expect(await resoudreAppelant(j)).toBeNull()
+      } finally {
+        await rawPool.query('UPDATE users SET is_active = true WHERE id = $1', [u.superadmin])
+      }
+    }
+  })
+
+  it('superadmin lie a un client reste ramene en admin et ne voit pas B', async () => {
+    const a = await appelant(u.superadmin, t.A)
+    expect(a).toMatchObject({ role: 'admin', tenantId: t.A, superadminReel: true })
+    expect((await lireLot(a, lot.B1)).status).toBe(404)
+  })
+})
+
+describe.sequential('option Tous les clients : /api/mcp en HTTP reel', () => {
+  it('jeton « tous » : 200 tant que superadmin, 401 des que retrograde', async () => {
+    const app = express()
+    app.use('/api/mcp', mcpRoute)
+    const serveur = app.listen(0, '127.0.0.1')
+    await new Promise((ok) => serveur.once('listening', ok))
+    const url = `http://127.0.0.1:${(serveur.address() as AddressInfo).port}/api/mcp`
+    const ping = (j: string) => fetch(url, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${j}` },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'ping' }),
+    })
+    try {
+      const j = await jeton(u.superadmin, null)
+      expect((await ping(j)).status).toBe(200)
+      await rawPool.query(`UPDATE users SET role = 'admin', tenant_id = $2 WHERE id = $1`, [u.superadmin, t.A])
+      try {
+        expect((await ping(j)).status).toBe(401)
+      } finally {
+        await rawPool.query(`UPDATE users SET role = 'superadmin', tenant_id = NULL WHERE id = $1`, [u.superadmin])
+      }
+      // Un jeton « tous » d'un admin (forge au niveau du service) : 401.
+      expect((await ping(await jeton(u.adminA, null))).status).toBe(401)
+    } finally {
+      await new Promise((ok) => serveur.close(ok))
+    }
   })
 })

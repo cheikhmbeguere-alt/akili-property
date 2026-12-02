@@ -21,7 +21,10 @@ const t = { A: 0, B: 0 }
 const id = {
   sciA: 0, immA: 0, lotOccupe: 0, lotVide: 0, lotB: 0, locA: 0, bailA: 0, adminA: 0,
   lotDates: 0, lotLibre: 0, bailEchu: 0, bailY: 0, immA2: 0, bailZ: 0, immSansSci: 0,
+  sciB: 0, immB: 0, superadmin: 0,
 }
+let clientIdOAuth = ''
+let tous: Appelant
 let aA: Appelant
 let aA2: Appelant
 let viewer: Appelant
@@ -63,6 +66,8 @@ beforeAll(async () => {
   id.lotOccupe = await creerLot(a.immeuble, 'L1', 'Lot occupe', 50, 'bureau')
   id.lotVide = await creerLot(a.immeuble, 'L2', 'Lot vide', 0, null)
   id.lotB = await creerLot(b.immeuble, 'L1', 'Lot B', 40, 'bureau')
+  id.sciB = b.sci
+  id.immB = b.immeuble
   id.locA = await creerLocataire(M, 'Dupont', t.A, null)
   id.bailA = await enSuperadmin(async (c) => {
     const r = await c.query<{ id: number }>(
@@ -102,6 +107,9 @@ beforeAll(async () => {
   const ed = await creerCompte(M, 'editeur-a', 'editor', t.A)
   await rawPool.query(`INSERT INTO user_sci_permissions (user_id, sci_id) VALUES ($1, $2)`, [ed, id.sciA])
   editeur = await appelantReel(clientId, ed, t.A)
+  clientIdOAuth = clientId
+  id.superadmin = await creerCompte(M, 'superadmin', 'superadmin', null)
+  tous = await appelantReel(clientId, id.superadmin, null)
   enregistrerOutilsLecture()
   enregistrerOutilsEcriture()
 })
@@ -325,6 +333,7 @@ describe.sequential('modifier_bail', () => {
   it('apercu avant/apres puis ecriture, reprise et statut intacts', async () => {
     const { apercu, ecrit } = await confirmer(aA, 'modifier_bail', { bail_id: id.bailA, loyer_ht: 1100, end_date: '2035-12-31' })
     expect((apercu.contenu as any).apercu).toEqual({
+      client: `Client A ${M}`,
       bail: `${M}-Bail-A`,
       changements: [
         { champ: 'loyer_ht', avant: 1000, apres: 1100 },
@@ -454,5 +463,97 @@ describe.sequential('fix final', () => {
     expect((apercu.contenu as any).apercu.changements).toEqual([{ champ: 'end_date', avant: '2030-12-31', apres: '2031-12-31' }])
     expect(ecrit.erreur).toBeUndefined()
     expect(await nb(`SELECT count(*) n FROM baux WHERE id = $1 AND end_date = '2031-12-31'`, [bail])).toBe(1)
+  })
+})
+
+describe.sequential('client affiche dans l apercu, connexion liee a un client (spec § 14)', () => {
+  it('chaque outil d ecriture nomme le client en tete de l apercu', async () => {
+    const CLIENT_A = `Client A ${M}`
+    const cas: [string, Record<string, unknown>][] = [
+      ['creer_immeuble', { sci_id: id.sciA, code: `${M}-ImmC`, name: 'Imm C', address: '9 rue du Test' }],
+      ['creer_lot', { immeuble_id: id.immA, code: 'C1', surface: 12 }],
+      ['creer_locataire', { code: `${M}-Loc-C`, type: 'entreprise', company_name: 'Societe C' }],
+      ['creer_bail', bailNeuf('C', { lot_id: id.lotLibre, start_date: '2040-01-01' })],
+      ['completer_lot', { lot_id: id.lotVide, type: 'bureau' }],
+      ['completer_locataire', { locataire_id: id.locA, phone: '0102030405' }],
+      ['completer_bail', { bail_id: id.bailY, budget_charges_annuel: 10 }],
+      ['modifier_bail', { bail_id: id.bailY, loyer_ht: 801 }],
+    ]
+    for (const [nom, args] of cas) {
+      const r = await appeler(aA, nom, args)
+      expect(r.erreur, `${nom} ${r.erreur}`).toBeUndefined()
+      const apercu = (r.contenu as any).apercu
+      expect(apercu.client, nom).toBe(CLIENT_A)
+      expect(Object.keys(apercu)[0], nom).toBe('client')
+    }
+  })
+})
+
+describe.sequential('option Tous les clients (spec § 14)', () => {
+  const CLIENT_B = `Client B ${M}`
+
+  it('creer_immeuble sur une SCI de B : client B dans l apercu, immeuble cree chez B, trace tous_clients', async () => {
+    const args = { sci_id: id.sciB, code: `${M}-ImmTous`, name: 'Immeuble tous', address: '5 rue du Test' }
+    const { apercu, ecrit } = await confirmer(tous, 'creer_immeuble', args)
+    expect((apercu.contenu as any).apercu.client).toBe(CLIENT_B)
+    expect(ecrit.erreur).toBeUndefined()
+    const immId = (ecrit.contenu as any).immeuble.id
+    const im = await enSuperadmin((c) => c.query(`SELECT tenant_id FROM immeubles WHERE id = $1`, [immId]))
+    expect(im.rows[0].tenant_id).toBe(t.B)
+    const log = await rawPool.query(`SELECT user_id, details FROM audit_logs WHERE action = 'mcp:creer_immeuble' AND entity_id = $1`, [immId])
+    expect(log.rows).toEqual([{ user_id: id.superadmin, details: { via: 'claude', superadmin: true, tous_clients: true } }])
+  })
+
+  it('creer_locataire sans client puis creer_bail sur un lot de B : le bail et le locataire atterrissent chez B', async () => {
+    const loc = await confirmer(tous, 'creer_locataire', { code: `${M}-Loc-Tous`, type: 'particulier', first_name: 'Paul', last_name: 'Tous' })
+    const ap = (loc.apercu.contenu as any).apercu
+    expect(ap.client).toBeNull()
+    expect(ap.rattachement).toMatch(/premier bail/)
+    expect(loc.ecrit.erreur).toBeUndefined()
+    const locId = (loc.ecrit.contenu as any).locataire.id
+
+    const lotB2 = await creerLot(id.immB, 'T2', 'Lot B tous', 25, 'bureau')
+    const args = { code: `${M}-Bail-Tous`, lot_id: lotB2, locataire_id: locId, start_date: '2026-01-01', loyer_ht: 700 }
+    const bail = await confirmer(tous, 'creer_bail', args)
+    expect((bail.apercu.contenu as any).apercu.client).toBe(CLIENT_B)
+    expect(bail.ecrit.erreur).toBeUndefined()
+    const l = await enSuperadmin((c) => c.query(`SELECT tenant_id FROM locataires WHERE id = $1`, [locId]))
+    expect(l.rows[0].tenant_id).toBe(t.B)
+    const log = await rawPool.query(`SELECT details FROM audit_logs WHERE action = 'mcp:creer_bail' AND user_id = $1`, [id.superadmin])
+    expect(log.rows).toEqual([{ details: { via: 'claude', superadmin: true, tous_clients: true } }])
+  })
+
+  it('creer_bail : locataire de A sur un lot de B refuse des l apercu', async () => {
+    const lot = await creerLot(id.immB, 'T5', 'Lot B croise bail', 25, 'bureau')
+    const r = await appeler(tous, 'creer_bail', { code: `${M}-Bail-Croise`, lot_id: lot, locataire_id: id.locA, start_date: '2041-01-01', loyer_ht: 700 })
+    expect(r.erreur).toMatch(/autre client/)
+  })
+
+  it('completer_lot sur B : client B, ecrit chez B', async () => {
+    const lot = await creerLot(id.immB, 'T3', 'Lot B vide', 0, null)
+    const { apercu, ecrit } = await confirmer(tous, 'completer_lot', { lot_id: lot, surface: 33 })
+    expect((apercu.contenu as any).apercu.client).toBe(CLIENT_B)
+    expect(ecrit.erreur).toBeUndefined()
+    expect(await nb(`SELECT count(*) n FROM lots WHERE id = $1 AND surface = 33`, [lot])).toBe(1)
+  })
+
+  it('un apercu obtenu en « tous » ne se confirme pas avec une connexion liee a B (et inversement)', async () => {
+    const lieB = await appelantReel(clientIdOAuth, id.superadmin, t.B)
+    const lot = await creerLot(id.immB, 'T4', 'Lot B croise', 0, null)
+    const args = { lot_id: lot, surface: 44 }
+    const p = await appeler(tous, 'completer_lot', args)
+    const r = await appeler(lieB, 'completer_lot', { ...args, confirmation: (p.contenu as any).confirmation })
+    expect(r.erreur).toMatch(/Confirmation refusée/)
+    const p2 = await appeler(lieB, 'completer_lot', args)
+    const r2 = await appeler(tous, 'completer_lot', { ...args, confirmation: (p2.contenu as any).confirmation })
+    expect(r2.erreur).toMatch(/Confirmation refusée/)
+    expect(await nb(`SELECT count(*) n FROM lots WHERE id = $1 AND surface = 44`, [lot])).toBe(0)
+  })
+
+  it('superadmin lie a B : trace sans tous_clients, et ne voit pas A', async () => {
+    const lieB = await appelantReel(clientIdOAuth, id.superadmin, t.B)
+    expect(lieB).toMatchObject({ role: 'admin', tenantId: t.B })
+    const r = await appeler(lieB, 'completer_lot', { lot_id: id.lotVide, type: 'bureau' })
+    expect(r.erreur).toMatch(/introuvable/)
   })
 })

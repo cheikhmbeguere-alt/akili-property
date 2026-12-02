@@ -20,6 +20,7 @@ const FUITE_B = /SCI B|Immeuble B|Lot B|Locataire-B|Bail-B|-Q-B|-E-B|-B"/
 const t = { A: 0, B: 0 }
 const id = { sciA: 0, sciB: 0, lotA1: 0, lotA2: 0, lotB1: 0, lotB2: 0, bailA: 0, bailB: 0 }
 let aA: Appelant
+let tous: Appelant
 
 async function appeler(a: Appelant, nom: string, args: unknown = {}) {
   const o = outil(nom)
@@ -70,6 +71,7 @@ beforeAll(async () => {
   const adminA = await creerCompte(M, 'admin-a', 'admin', t.A)
   const clientId = await inscrire(M)
   aA = await appelantReel(clientId, adminA, t.A)
+  tous = await appelantReel(clientId, await creerCompte(M, 'superadmin', 'superadmin', null), null)
   enregistrerOutilsLecture()
 })
 
@@ -378,5 +380,35 @@ describe.sequential('fix final', () => {
     } finally {
       await enSuperadmin((c) => c.query(`DELETE FROM encaissements WHERE reference LIKE $1`, [`${M}-Cap-%`]))
     }
+  })
+})
+
+describe.sequential('option Tous les clients (spec § 14) : tout ce que le superadmin voit a l ecran', () => {
+  it('rechercher trouve A et B', async () => {
+    const c = (await appeler(tous, 'rechercher', { terme: `${M}`, type: 'sci' })).contenu as any
+    const ids = c.resultats.map((x: any) => x.id)
+    expect(ids).toEqual(expect.arrayContaining([id.sciA, id.sciB]))
+  })
+
+  it('etat_locatif couvre A et B, et se filtre par SCI de B', async () => {
+    const s = JSON.stringify((await appeler(tous, 'etat_locatif')).contenu)
+    expect(s).toContain('Lot A1')
+    expect(s).toContain('Lot B1')
+    const sb = JSON.stringify((await appeler(tous, 'etat_locatif', { sci_id: id.sciB })).contenu)
+    expect(sb).toContain('Lot B1')
+    expect(sb).not.toContain('Lot A1')
+  })
+
+  it('elements_manquants, impayes et encaissements couvrent A et B', async () => {
+    const m = (await appeler(tous, 'elements_manquants')).contenu as any
+    expect(m.lots.map((x: any) => x.id)).toEqual(expect.arrayContaining([id.lotA2, id.lotB2]))
+    const i = (await appeler(tous, 'impayes')).contenu as any
+    expect(i.baux.map((b: any) => b.bail_id)).toEqual(expect.arrayContaining([id.bailA, id.bailB]))
+    const e = (await appeler(tous, 'encaissements', { bail_id: id.bailB })).contenu as any
+    expect(e.encaissements.length).toBeGreaterThan(0)
+  })
+
+  it('tools/list d une connexion « tous » : lecture et ecriture, rien d autre', async () => {
+    expect(outilsPour(tous).map((o) => o.nom)).toEqual(outilsPour(aA).map((o) => o.nom))
   })
 })

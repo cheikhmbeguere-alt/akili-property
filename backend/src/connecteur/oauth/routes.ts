@@ -237,6 +237,8 @@ router.get('/oauth/autoriser/contexte', authMiddleware, async (req: AuthRequest,
     return res.json({
       client: client.nom || 'Claude',
       utilisateur: req.user!.email,
+      // Spec § 14 : l'option « Tous les clients » n'est proposee qu'au superadmin.
+      tousClients: req.user!.role === 'superadmin',
       clients: await clientsAutorises(req.user!),
     });
   } catch (e) {
@@ -245,8 +247,17 @@ router.get('/oauth/autoriser/contexte', authMiddleware, async (req: AuthRequest,
   }
 });
 
+/**
+ * Choix « Tous les clients » (spec § 14) : la valeur texte exacte `tous`, jamais
+ * `null` ni l'absence de valeur, pour qu'un oubli de la page ne puisse pas
+ * valoir un acces a tous les clients. Reservee au superadmin.
+ */
+export const TOUS_CLIENTS = 'tous';
+
 const Decision = Demande.extend({
-  tenant_id: z.union([z.number().int().positive(), z.string().regex(/^\d{1,9}$/).transform(Number)]).optional(),
+  tenant_id: z
+    .union([z.number().int().positive(), z.string().regex(/^\d{1,9}$/).transform(Number), z.literal(TOUS_CLIENTS)])
+    .optional(),
   accepte: z.boolean(),
 });
 
@@ -267,15 +278,25 @@ router.post('/oauth/autoriser/decision', lireJson('invalid_request'), authMiddle
     const defaut = defautDemande(p);
     if (defaut) return res.status(400).json({ error: defaut.description });
 
-    const autorises = await clientsAutorises(req.user!);
-    if (p.tenant_id === undefined || !autorises.some((c) => c.id === p.tenant_id)) {
-      return res.status(403).json({ error: 'Ce client n’a pas ouvert le connecteur Claude à votre compte.' });
+    let tenantId: number | null;
+    if (p.tenant_id === TOUS_CLIENTS) {
+      // ⚠️ Le role vient de la session (relu en base par authMiddleware), jamais de la page.
+      if (req.user!.role !== 'superadmin') {
+        return res.status(403).json({ error: 'L’option « Tous les clients » est réservée au superadmin.' });
+      }
+      tenantId = null;
+    } else {
+      const autorises = await clientsAutorises(req.user!);
+      if (p.tenant_id === undefined || !autorises.some((c) => c.id === p.tenant_id)) {
+        return res.status(403).json({ error: 'Ce client n’a pas ouvert le connecteur Claude à votre compte.' });
+      }
+      tenantId = p.tenant_id;
     }
 
     const code = await emettreCode({
       clientId: p.client_id,
       userId: req.user!.id,
-      tenantId: p.tenant_id,
+      tenantId,
       redirectUri: p.redirect_uri,
       codeChallenge: p.code_challenge,
       resource: p.resource,

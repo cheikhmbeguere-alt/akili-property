@@ -109,7 +109,8 @@ export async function inscrire(marque: string): Promise<string> {
 }
 
 /** L'appelant reel d'un jeton d'acces emis par le service OAuth. */
-export async function appelantReel(clientId: string, userId: number, tenantId: number): Promise<Appelant> {
+/** `tenantId` null = connexion « Tous les clients » (superadmin, spec § 14). */
+export async function appelantReel(clientId: string, userId: number, tenantId: number | null): Promise<Appelant> {
   const verifier = randomBytes(32).toString('base64url')
   const challenge = createHash('sha256').update(verifier).digest('base64url')
   const code = await emettreCode({ clientId, userId, tenantId, redirectUri: RETOUR, codeChallenge: challenge, resource: RESSOURCE })

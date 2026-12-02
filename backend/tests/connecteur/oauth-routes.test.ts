@@ -20,7 +20,7 @@ let base = ''
 
 // Tenants et comptes de test, crees pour ce fichier et supprimes a la fin.
 const t = { cabinet: 0, client: 0, eteint: 0 }
-const u = { editeurCabinet: 0, editeurClient: 0, superadmin: 0 }
+const u = { editeurCabinet: 0, editeurClient: 0, adminClient: 0, superadmin: 0 }
 
 /** Ecrit dans `tenants` (RLS forcee) avec le contexte superadmin. */
 async function enSuperadmin<T>(f: (c: import('pg').PoolClient) => Promise<T>): Promise<T> {
@@ -131,6 +131,7 @@ beforeAll(async () => {
   t.eteint = await creerTenant('eteint')
   u.editeurCabinet = await creerCompte('editeur-cabinet', 'editor', t.cabinet)
   u.editeurClient = await creerCompte('editeur-client', 'editor', t.client)
+  u.adminClient = await creerCompte('admin-client', 'admin', t.client)
   u.superadmin = await creerCompte('superadmin', 'superadmin', null)
 })
 
@@ -450,5 +451,68 @@ describe('routes OAuth du connecteur Claude', () => {
 
     const meta = await fetch(`${base}/.well-known/oauth-authorization-server`, { headers: { Origin: 'https://inconnue.exemple' } })
     expect(meta.status).toBe(200)
+  })
+})
+
+describe('option Tous les clients (spec § 14)', () => {
+  const lireContexte = async (userId: number, clientId: string) => {
+    const r = await fetch(`${base}/oauth/autoriser/contexte?client_id=${encodeURIComponent(clientId)}`, {
+      headers: { Authorization: `Bearer ${jetonAppli(userId)}` },
+    })
+    expect(r.status).toBe(200)
+    return r.json()
+  }
+
+  it('contexte : tousClients vrai pour le superadmin seulement', async () => {
+    const clientId = await inscrire()
+    expect((await lireContexte(u.superadmin, clientId)).tousClients).toBe(true)
+    expect((await lireContexte(u.editeurClient, clientId)).tousClients).toBe(false)
+    expect((await lireContexte(u.adminClient, clientId)).tousClients).toBe(false)
+  })
+
+  it('decision « tous » par le superadmin : code emis avec tenant_id NULL, echange en jetons NULL', async () => {
+    const clientId = await inscrire()
+    const { verifier, challenge } = pkce()
+    const r = await decider(u.superadmin, { ...parametres(clientId, challenge), tenant_id: 'tous', accepte: true })
+    expect(r.status).toBe(200)
+    const code = new URL((await r.json()).redirection).searchParams.get('code')!
+    const { rows } = await rawPool.query('SELECT user_id, tenant_id FROM oauth_codes WHERE client_id = $1', [clientId])
+    expect(rows).toEqual([{ user_id: u.superadmin, tenant_id: null }])
+
+    const ok = await jeton({ grant_type: 'authorization_code', code, client_id: clientId, redirect_uri: RETOUR, code_verifier: verifier, resource: RESSOURCE })
+    expect(ok.status).toBe(200)
+    const j = await ok.json()
+    const jetons = await rawPool.query('SELECT DISTINCT tenant_id FROM oauth_jetons WHERE client_id = $1', [clientId])
+    expect(jetons.rows).toEqual([{ tenant_id: null }])
+    // Le renouvellement garde le tenant NULL.
+    const rj = await jeton({ grant_type: 'refresh_token', refresh_token: j.refresh_token, client_id: clientId })
+    expect(rj.status).toBe(200)
+    const apres = await rawPool.query('SELECT DISTINCT tenant_id FROM oauth_jetons WHERE client_id = $1', [clientId])
+    expect(apres.rows).toEqual([{ tenant_id: null }])
+  })
+
+  it('decision « tous » par un editeur ou un admin : 403, aucun code', async () => {
+    const clientId = await inscrire()
+    const { challenge } = pkce()
+    for (const userId of [u.editeurClient, u.adminClient, u.editeurCabinet]) {
+      const r = await decider(userId, { ...parametres(clientId, challenge), tenant_id: 'tous', accepte: true })
+      expect(r.status).toBe(403)
+      expect((await r.json()).redirection).toBeUndefined()
+    }
+    const { rows } = await rawPool.query('SELECT 1 FROM oauth_codes WHERE client_id = $1', [clientId])
+    expect(rows).toHaveLength(0)
+  })
+
+  it('decision avec tenant_id null, absent ou une autre valeur : jamais « tous »', async () => {
+    const clientId = await inscrire()
+    const { challenge } = pkce()
+    const nul = await decider(u.superadmin, { ...parametres(clientId, challenge), tenant_id: null, accepte: true })
+    expect(nul.status).toBe(400)
+    const absent = await decider(u.superadmin, { ...parametres(clientId, challenge), accepte: true })
+    expect(absent.status).toBe(403)
+    const autre = await decider(u.superadmin, { ...parametres(clientId, challenge), tenant_id: 'TOUS', accepte: true })
+    expect(autre.status).toBe(400)
+    const { rows } = await rawPool.query('SELECT 1 FROM oauth_codes WHERE client_id = $1', [clientId])
+    expect(rows).toHaveLength(0)
   })
 })
