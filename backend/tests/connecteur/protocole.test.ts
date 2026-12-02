@@ -15,6 +15,7 @@ vi.mock('../../src/connecteur/mcp/contexte', () => ({
   executer: vi.fn(async (_a: unknown, fn: () => Promise<unknown>) => fn()),
 }))
 
+import { executer } from '../../src/connecteur/mcp/contexte'
 import mcpRoute from '../../src/connecteur/mcp/route'
 import { enregistrer, viderRegistre } from '../../src/connecteur/mcp/outils'
 
@@ -105,8 +106,11 @@ describe('MCP /api/mcp', () => {
     expect(ok.structuredContent).toEqual({ id: 3 })
     expect(JSON.parse(ok.content[0].text)).toEqual({ id: 3 })
 
+    vi.mocked(executer).mockClear()
     const interdit = (await (await rpc(jeton('viewer'), msg('tools/call', { name: 'ecrire_x', arguments: { texte: 'a' } }))).json()).result
     expect(interdit.isError).toBe(true)
+    expect(interdit.content[0].text).toBe('Outil inconnu : ecrire_x.')
+    expect(executer).not.toHaveBeenCalledWith(expect.anything(), expect.anything())
 
     const bad = (await (await rpc(jeton(), msg('tools/call', { name: 'lire_x', arguments: { id: 'abc' } }))).json()).result
     expect(bad.isError).toBe(true)
@@ -126,5 +130,14 @@ describe('MCP /api/mcp', () => {
     for (let i = 0; i < 20; i++) expect((await ecrire()).status).toBe(200)
     expect((await ecrire()).status).toBe(429)
     expect((await rpc(t, msg('tools/call', { name: 'lire_x', arguments: { id: 1 } }))).status).toBe(200)
+  })
+
+  it('301 faux jetons depuis une IP : 429, un vrai jeton passe avant le plafond', async () => {
+    const bon = jeton()
+    for (let i = 0; i < 5; i++) expect((await rpc(`mauvais-${i}`, msg('ping'))).status).toBe(401)
+    expect((await rpc(bon, msg('ping'))).status).toBe(200)
+    // 5 echecs deja comptes + 295 = 300 ; le suivant est refuse
+    for (let i = 0; i < 295; i++) await rpc(`mauvais-x${i}`, msg('ping'))
+    expect((await rpc('mauvais-final', msg('ping'))).status).toBe(429)
   })
 })

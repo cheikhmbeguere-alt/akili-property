@@ -14,6 +14,7 @@ const router = Router();
 
 export const LIMITE_APPELS_MINUTE = 60;
 export const LIMITE_ECRITURES_MINUTE = 20;
+export const LIMITE_ECHECS_IP_MINUTE = 300;
 
 type Requete = Request & { appelant?: Appelant; cleJeton?: string };
 
@@ -25,6 +26,21 @@ const refuser401 = (res: Response) =>
 
 const trop = (_req: Request, res: Response) =>
   res.status(429).json(erreur(null, -32000, 'Trop de demandes en une minute. Réessayez dans un instant.'));
+
+// Par IP, uniquement les echecs d'authentification (401) : empeche de faire
+// tourner de faux jetons pour contourner le debit par jeton et marteler la base.
+// `req.ip` est l'IP client si `trust proxy` est regle (TRUST_PROXY, avant le montage).
+const limiteEchecsIp = rateLimit({
+  windowMs: 60_000,
+  limit: LIMITE_ECHECS_IP_MINUTE,
+  standardHeaders: false,
+  legacyHeaders: false,
+  skipSuccessfulRequests: true,
+  requestWasSuccessful: (_req, res) => res.statusCode !== 401,
+  keyGenerator: (req) => req.ip ?? 'inconnue',
+  handler: trop,
+  validate: false,
+});
 
 const limiteAppels = rateLimit({
   windowMs: 60_000,
@@ -41,7 +57,7 @@ function estEcriture(req: Request): boolean {
   const m = req.body;
   if (!m || typeof m !== 'object' || m.method !== 'tools/call') return false;
   const o = outil(m.params?.name);
-  return !!o && !o.lecture;
+  return !o || !o.lecture;
 }
 
 const limiteEcritures = rateLimit({
@@ -64,6 +80,7 @@ router.all('/', (req, res, next) => {
 
 router.post(
   '/',
+  limiteEchecsIp,
   // 1. Jeton present ; la cle de debit est l'empreinte du jeton.
   (req: Request, res: Response, next: NextFunction) => {
     const m = /^Bearer\s+(\S+)\s*$/i.exec(req.headers.authorization ?? '');
