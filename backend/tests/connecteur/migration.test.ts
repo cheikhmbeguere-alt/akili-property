@@ -34,15 +34,16 @@ describe('migration 027 connecteur Claude', () => {
     }
   })
 
-  it("les 4 tables existent et le role applicatif peut lire, inserer et mettre a jour", async () => {
+  it("les 4 tables existent et le role applicatif peut lire, inserer, mettre a jour et supprimer", async () => {
     for (const t of ['oauth_clients', 'oauth_codes', 'oauth_jetons', 'mcp_confirmations']) {
       const { rows } = await rawPool.query(
         `SELECT has_table_privilege(current_user, $1, 'SELECT') AS s,
                 has_table_privilege(current_user, $1, 'INSERT') AS i,
-                has_table_privilege(current_user, $1, 'UPDATE') AS u`,
+                has_table_privilege(current_user, $1, 'UPDATE') AS u,
+                has_table_privilege(current_user, $1, 'DELETE') AS d`,
         [t],
       )
-      expect(rows[0], t).toEqual({ s: true, i: true, u: true })
+      expect(rows[0], t).toEqual({ s: true, i: true, u: true, d: true })
     }
   })
 })

@@ -60,6 +60,6 @@ CREATE TABLE IF NOT EXISTS mcp_confirmations (
 
 DO $$ BEGIN
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'prop_admin') THEN
-    GRANT SELECT, INSERT, UPDATE ON oauth_clients, oauth_codes, oauth_jetons, mcp_confirmations TO prop_admin;
+    GRANT SELECT, INSERT, UPDATE, DELETE ON oauth_clients, oauth_codes, oauth_jetons, mcp_confirmations TO prop_admin;
   END IF;
 END $$;
