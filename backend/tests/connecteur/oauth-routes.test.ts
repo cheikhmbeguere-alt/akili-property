@@ -393,6 +393,37 @@ describe('routes OAuth du connecteur Claude', () => {
     expect((await ressource.json()).error).toBe('invalid_target')
   })
 
+  it('parcours complet avec la ressource suivie d une barre finale : accepte', async () => {
+    const clientId = await inscrire()
+    const { verifier, challenge } = pkce()
+    const recu = parametres(clientId, challenge, { resource: `${RESSOURCE}/` })
+    const a = await fetch(`${base}/oauth/authorize?${new URLSearchParams(recu)}`, { redirect: 'manual' })
+    expect(new URL(a.headers.get('location')!, 'https://akiliproperty.fr').pathname).toBe('/autoriser')
+    const d = await decider(u.editeurClient, { ...recu, tenant_id: t.client, accepte: true })
+    expect(d.status).toBe(200)
+    const code = new URL((await d.json()).redirection).searchParams.get('code')!
+    const ok = await jeton({ grant_type: 'authorization_code', code, client_id: clientId, redirect_uri: RETOUR, code_verifier: verifier, resource: `${RESSOURCE}/` })
+    expect(ok.status).toBe(200)
+    expect((await ok.json()).token_type).toBe('Bearer')
+  })
+
+  it('token : en-tete Basic mal forme : 400 invalid_request, pas de 500', async () => {
+    const r = await jeton(
+      { grant_type: 'refresh_token', refresh_token: 'x' },
+      { Authorization: `Basic ${Buffer.from('%E0%A4%A:secret').toString('base64')}` },
+    )
+    expect(r.status).toBe(400)
+    expect((await r.json()).error).toBe('invalid_request')
+  })
+
+  it('authorize : la redirection d erreur n est pas mise en cache', async () => {
+    const clientId = await inscrire()
+    const { challenge } = pkce()
+    const r = await fetch(`${base}/oauth/authorize?${new URLSearchParams(parametres(clientId, challenge, { code_challenge_method: 'plain' }))}`, { redirect: 'manual' })
+    expect(r.status).toBe(302)
+    expect(r.headers.get('cache-control')).toBe('no-store')
+  })
+
   it('requete avec Origin inconnue sur /oauth/token : pas de 500 CORS', async () => {
     const r = await jeton({ grant_type: 'refresh_token', refresh_token: 'inconnu', client_id: 'x' }, { Origin: 'https://inconnue.exemple' })
     expect(r.status).toBe(400)

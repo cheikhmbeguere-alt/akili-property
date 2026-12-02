@@ -194,6 +194,7 @@ router.get('/oauth/authorize', async (req, res) => {
     }
     const defaut = defautDemande(d.data);
     if (defaut) {
+      sansCache(res);
       return res.redirect(302, retourVers(d.data.redirect_uri, d.data.state, { error: defaut.error, error_description: defaut.description }));
     }
     sansCache(res);
@@ -318,7 +319,11 @@ function clientIdDe(req: Request): string | undefined {
   if (!a?.startsWith('Basic ')) return undefined;
   const brut = Buffer.from(a.slice(6), 'base64').toString('utf8');
   const i = brut.indexOf(':');
-  return decodeURIComponent(i < 0 ? brut : brut.slice(0, i)) || undefined;
+  try {
+    return decodeURIComponent(i < 0 ? brut : brut.slice(0, i)) || undefined;
+  } catch {
+    return undefined; // en-tete mal forme : client_id absent, donc invalid_request
+  }
 }
 
 function codeHttp(e: ErreurOAuth): string {
@@ -365,8 +370,12 @@ router.post('/oauth/token', corsOuvert, limiteJeton, lireFormulaire('invalid_req
 
 // ── Revocation (RFC 7009) ────────────────────────────────────────────────────
 
+// Compteur a part : un martelage de la revocation ne doit pas bloquer les echanges de jetons.
+const limiteRevocation = rateLimit({ windowMs: 60_000, max: 600, standardHeaders: true, legacyHeaders: false,
+  handler: (_req, res) => erreurOAuth(res, 429, 'slow_down', 'Trop de demandes.') });
+
 router.options('/oauth/revoke', corsOuvert, (_req, res) => res.sendStatus(204));
-router.post('/oauth/revoke', corsOuvert, limiteJeton, lireFormulaire('invalid_request'), lireJson('invalid_request'), async (req, res) => {
+router.post('/oauth/revoke', corsOuvert, limiteRevocation, lireFormulaire('invalid_request'), lireJson('invalid_request'), async (req, res) => {
   // RFC 7009 § 2.2 : 200 meme pour un jeton inconnu ou deja revoque.
   const jeton = req.body?.token;
   if (typeof jeton === 'string' && jeton) {
