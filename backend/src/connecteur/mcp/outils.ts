@@ -13,6 +13,8 @@ export type Outil = {
   schema: z.ZodObject<any>;
   /** Vrai pour un outil qui ne modifie rien : le seul genre accessible a un `viewer`. */
   lecture: boolean;
+  /** Vrai pour un outil qui remplace des valeurs existantes (annotation MCP `destructiveHint`). */
+  destructif?: boolean;
   executer(a: Appelant, args: any): Promise<ResultatOutil>;
 };
 

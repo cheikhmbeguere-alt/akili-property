@@ -36,32 +36,45 @@ function empreinteArgs(a: Appelant, args: object): string {
   return empreinte(canonique({ tenant: a.tenantId, args: reste }));
 }
 
-/** Delivre un jeton de confirmation pour `outil` et ces arguments exacts. */
-export async function preparer(a: Appelant, outil: string, args: object): Promise<string> {
+/**
+ * Empreinte de l'instantane montre dans l'apercu (valeurs « avant » des champs
+ * touches). Stockee a cote de celle des arguments, sous la forme
+ * `<empreinte des arguments>:<empreinte de l'instantane>`.
+ */
+export function empreinteInstantane(instantane: unknown): string {
+  return empreinte(canonique(instantane ?? null));
+}
+
+/**
+ * Delivre un jeton de confirmation pour `outil`, ces arguments exacts et, le
+ * cas echeant, l'instantane des donnees montrees dans l'apercu.
+ */
+export async function preparer(a: Appelant, outil: string, args: object, instantane?: unknown): Promise<string> {
   const jeton = jetonAleatoire();
   await pool.query(`DELETE FROM mcp_confirmations WHERE user_id = $1 AND expire_le < now()`, [a.userId]);
   await pool.query(
     `INSERT INTO mcp_confirmations (empreinte, user_id, outil, empreinte_args, expire_le)
      VALUES ($1, $2, $3, $4, now() + make_interval(mins => $5))`,
-    [empreinte(jeton), a.userId, outil, empreinteArgs(a, args), DUREE_CONFIRMATION_MIN],
+    [empreinte(jeton), a.userId, outil, `${empreinteArgs(a, args)}:${empreinteInstantane(instantane)}`, DUREE_CONFIRMATION_MIN],
   );
   return jeton;
 }
 
 /**
  * Consomme le jeton s'il est valide pour cette personne, cet outil et ces
- * arguments. Une seule instruction : deux appels simultanes ne peuvent pas
- * reussir tous les deux (le second attend le verrou de ligne puis ne trouve
- * plus `utilisee_le IS NULL`).
+ * arguments ; rend alors l'empreinte de l'instantane de l'apercu (a comparer
+ * a l'etat relu), sinon null. Une seule instruction : deux appels simultanes
+ * ne peuvent pas reussir tous les deux (le second attend le verrou de ligne
+ * puis ne trouve plus `utilisee_le IS NULL`).
  */
-export async function consommer(a: Appelant, outil: string, args: object, jeton: string): Promise<boolean> {
-  if (typeof jeton !== 'string' || !jeton) return false;
-  const r = await pool.query(
+export async function consommer(a: Appelant, outil: string, args: object, jeton: string): Promise<string | null> {
+  if (typeof jeton !== 'string' || !jeton) return null;
+  const r = await pool.query<{ instantane: string }>(
     `UPDATE mcp_confirmations SET utilisee_le = now()
-      WHERE empreinte = $1 AND user_id = $2 AND outil = $3 AND empreinte_args = $4
+      WHERE empreinte = $1 AND user_id = $2 AND outil = $3 AND split_part(empreinte_args, ':', 1) = $4
         AND utilisee_le IS NULL AND expire_le > now()
-      RETURNING 1`,
+      RETURNING split_part(empreinte_args, ':', 2) AS instantane`,
     [empreinte(jeton), a.userId, outil, empreinteArgs(a, args)],
   );
-  return r.rowCount === 1;
+  return r.rows[0]?.instantane ?? null;
 }

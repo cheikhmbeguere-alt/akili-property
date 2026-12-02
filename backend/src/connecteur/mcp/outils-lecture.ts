@@ -43,7 +43,8 @@ const sciQuery = (sci_id?: number) => (sci_id ? { sci_id: String(sci_id) } : {})
 const echapperLike = (s: string) => s.replace(/[\\%_]/g, (c) => `\\${c}`);
 
 const SCI_DE_IMMEUBLE = `(SELECT s.name FROM sci_immeuble si JOIN sci s ON s.id = si.sci_id WHERE si.immeuble_id = IM.id ORDER BY s.id LIMIT 1)`;
-const NOM_LOCATAIRE = `CASE WHEN LOC.type = 'entreprise' THEN LOC.company_name
+/** Nom affiche d'un locataire (alias de table `LOC`). Partage avec outils-ecriture.ts. */
+export const NOM_LOCATAIRE = `CASE WHEN LOC.type = 'entreprise' THEN LOC.company_name
                            ELSE TRIM(COALESCE(LOC.first_name, '') || ' ' || COALESCE(LOC.last_name, '')) END`;
 
 type Trouve = { type: string; id: number; libelle: string; sci: string | null };

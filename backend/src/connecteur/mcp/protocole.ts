@@ -73,7 +73,7 @@ export async function traiterMessage(m: Message, a: Appelant): Promise<Reponse |
           name: o.nom,
           description: o.description,
           inputSchema: versJsonSchema(o.schema),
-          annotations: { readOnlyHint: o.lecture, destructiveHint: false },
+          annotations: { readOnlyHint: o.lecture, destructiveHint: o.destructif ?? false },
         })),
       });
     case 'tools/call': {

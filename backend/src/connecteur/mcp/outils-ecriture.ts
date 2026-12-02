@@ -7,8 +7,8 @@ import { createLocataire, updateLocataire } from '../../controllers/locataires.c
 import { createBail, updateBail } from '../../controllers/baux.controller';
 import { appelerControleur, type Appelant } from './contexte';
 import { enregistrer, type Outil, type ResultatOutil } from './outils';
-import { resultatControleur, ymd } from './outils-lecture';
-import { consommer, preparer } from './confirmation';
+import { NOM_LOCATAIRE, resultatControleur, ymd } from './outils-lecture';
+import { consommer, empreinteInstantane, preparer } from './confirmation';
 
 // Outils d'ecriture du connecteur Claude (spec § 2 et § 7) : paniers 1
 // (remplir le patrimoine) et 2 (corriger un bail) SEULEMENT. Rien ici ne
@@ -19,8 +19,9 @@ import { consommer, preparer } from './confirmation';
 //  2. verifications sous RLS (objet visible, champ vide, doublon, date de fin) ;
 //  3. sans `confirmation` : apercu + jeton a usage unique, AUCUNE ecriture ;
 //  4. avec : jeton consomme d'abord (personne + outil + arguments exacts),
-//     verifications refaites, puis le controleur de l'ecran, puis une ligne
-//     audit_logs `mcp:<outil>` via Claude.
+//     verifications refaites, instantane de l'apercu compare a l'etat relu,
+//     puis le controleur de l'ecran (sous un point de sauvegarde), puis une
+//     ligne audit_logs `mcp:<outil>` via Claude.
 // Les schemas sont `.strict()` : un champ non prevu (status, solde_reprise,
 // user_id...) est refuse avec son nom par la validation du protocole.
 
@@ -28,6 +29,12 @@ const MESSAGE_APERCU = 'Rien n’est enregistré. Rappeler avec confirmation pou
 const REFUS_CONFIRMATION =
   'Confirmation refusée : inconnue, expirée (10 minutes), déjà utilisée, délivrée à une autre personne ou pour d\'autres arguments. Rappelez l\'outil sans confirmation pour obtenir un nouvel aperçu, puis confirmez avec exactement les mêmes arguments.';
 const INTROUVABLE = (quoi: string) => `${quoi} introuvable, ou hors de votre périmètre.`;
+const PERIME: Record<string, string> = {
+  bail: 'Le bail a changé depuis l\'aperçu, refaites l\'aperçu.',
+  lot: 'Le lot a changé depuis l\'aperçu, refaites l\'aperçu.',
+  locataire: 'Le locataire a changé depuis l\'aperçu, refaites l\'aperçu.',
+  immeuble: 'Les données ont changé depuis l\'aperçu, refaites l\'aperçu.',
+};
 
 function dateValide(s: string): boolean {
   const d = new Date(`${s}T00:00:00Z`);
@@ -52,13 +59,22 @@ export function aujourdhuiParis(): string {
 }
 
 type Entite = 'immeuble' | 'lot' | 'locataire' | 'bail';
-type Verification<E> = { erreur: string } | { apercu: unknown; avertissement?: string; etat?: E };
+type Verification<E> =
+  | { erreur: string }
+  | {
+      apercu: unknown;
+      avertissement?: string;
+      etat?: E;
+      /** Valeurs « avant » montrees dans l'apercu : la confirmation est refusee si elles ont change. */
+      instantane?: unknown;
+    };
 
 function outilEcriture<A extends Record<string, unknown>, E = undefined>(d: {
   nom: string;
   description: string;
   schema: z.ZodObject<any>;
   entite: Entite;
+  destructif?: boolean;
   verifier(a: Appelant, args: A): Promise<Verification<E>>;
   /** Ecrit par le controleur de l'ecran ; `contenu` = la ligne ecrite (avec son id). */
   ecrire(a: Appelant, args: A, etat: E): Promise<ResultatOutil>;
@@ -68,20 +84,23 @@ function outilEcriture<A extends Record<string, unknown>, E = undefined>(d: {
     description: d.description,
     schema: d.schema,
     lecture: false,
+    destructif: d.destructif ?? false,
     async executer(a: Appelant, args: A & { confirmation?: string }): Promise<ResultatOutil> {
       if (a.role === 'viewer') return { contenu: null, erreur: 'Accès refusé : votre compte est en lecture seule.' };
       const { confirmation, ...donnees } = args;
       // Avec un jeton, il est consomme AVANT tout le reste : un jeton faux ou
       // rejoue ne declenche rien, et un jeton valide ne sert qu'une fois, meme
       // si les verifications ci-dessous (refaites : l'etat a pu changer) echouent.
-      if (confirmation !== undefined && !(await consommer(a, d.nom, donnees, confirmation))) {
-        return { contenu: null, erreur: REFUS_CONFIRMATION };
+      let instantaneApercu: string | null = null;
+      if (confirmation !== undefined) {
+        instantaneApercu = await consommer(a, d.nom, donnees, confirmation);
+        if (instantaneApercu === null) return { contenu: null, erreur: REFUS_CONFIRMATION };
       }
       const v = await d.verifier(a, donnees as unknown as A);
       if ('erreur' in v) return { contenu: null, erreur: v.erreur };
 
       if (confirmation === undefined) {
-        const jeton = await preparer(a, d.nom, donnees);
+        const jeton = await preparer(a, d.nom, donnees, v.instantane);
         return {
           contenu: {
             apercu: v.apercu,
@@ -91,8 +110,24 @@ function outilEcriture<A extends Record<string, unknown>, E = undefined>(d: {
           },
         };
       }
+      // Modifie a l'ecran entre l'apercu et la confirmation : on n'ecrit pas ce
+      // que la personne n'a pas vu.
+      if (empreinteInstantane(v.instantane) !== instantaneApercu) return { contenu: null, erreur: PERIME[d.entite] };
+
+      // Point de sauvegarde : un controleur qui attrape une erreur SQL (409,
+      // 404 sur cle etrangere, 500) laisse la transaction avortee ; sans lui,
+      // le COMMIT d'`executer` deviendrait un ROLLBACK silencieux qui
+      // ressusciterait le jeton. On revient au point de sauvegarde : rien
+      // n'est ecrit, et le jeton reste consomme (il faut un nouvel apercu).
+      // Une exception, elle, remonte : `executer` annule tout (jeton compris ;
+      // seul createImmeuble, sur sa propre connexion, a pu valider avant).
+      await pool.query('SAVEPOINT mcp_ecriture');
       const r = await d.ecrire(a, donnees as unknown as A, v.etat as E);
-      if (r.erreur) return r;
+      if (r.erreur) {
+        await pool.query('ROLLBACK TO SAVEPOINT mcp_ecriture');
+        return r;
+      }
+      await pool.query('RELEASE SAVEPOINT mcp_ecriture');
       const ligne = r.contenu as { id: number };
       await pool.query(
         `INSERT INTO audit_logs (user_id, action, entity_type, entity_id, details) VALUES ($1, $2, $3, $4, $5)`,
@@ -164,9 +199,16 @@ const creerLot = outilEcriture<{ immeuble_id: number; code: string; [k: string]:
       confirmation: CONFIRMATION,
     })
     .strict(),
-  async verifier(_a, args) {
+  async verifier(a, args) {
     const im = await pool.query(`SELECT name FROM immeubles WHERE id = $1`, [args.immeuble_id]);
     if (!im.rows.length) return { erreur: INTROUVABLE('Immeuble') };
+    // Un immeuble du client sans SCI est visible de l'editeur, mais un lot n'y
+    // serait ni visible ni autorise (RLS des lots) : refus clair des l'apercu.
+    const scis = await pool.query<{ sci_id: number }>(`SELECT sci_id FROM sci_immeuble WHERE immeuble_id = $1`, [args.immeuble_id]);
+    const autorisees = await getAuthorizedSciIds(a.userId, a.role, a.tenantId);
+    if (!scis.rows.some((r) => autorisees.includes(r.sci_id))) {
+      return { erreur: 'Accès refusé : cet immeuble n\'est rattaché à aucune SCI de vos droits. Rattachez-le à une SCI à l\'écran avant d\'y créer un lot.' };
+    }
     const pris = await pool.query(`SELECT 1 FROM lots WHERE immeuble_id = $1 AND code = $2`, [args.immeuble_id, args.code]);
     if (pris.rows.length) return { erreur: `Le lot ${args.code} existe déjà dans cet immeuble.` };
     const { immeuble_id: _i, ...lot } = args;
@@ -237,9 +279,6 @@ const creerLocataire = outilEcriture<ArgsLocataire>({
   },
 });
 
-const NOM_LOCATAIRE = `CASE WHEN type = 'entreprise' THEN company_name
-                           ELSE TRIM(COALESCE(first_name, '') || ' ' || COALESCE(last_name, '')) END`;
-
 /** Clauses communes a creer_bail et modifier_bail (hors champs interdits). */
 const CLAUSES_BAIL = {
   loyer_ht: POSITIF.describe('Loyer annuel ou périodique HT, comme à l\'écran.'),
@@ -260,6 +299,28 @@ const COMPLEMENTS_BAIL = {
   budget_charges_annuel: MONTANT.describe('Budget de charges annuel.'),
   taxe_fonciere_annuelle: MONTANT.describe('Taxe foncière annuelle.'),
 };
+
+/** Coherence des dates d'un bail ; rend le motif du refus, ou null. */
+function verifierDates(debut: string | null, fin: string | null, franchiseDebut?: string | null, franchiseFin?: string | null): string | null {
+  if (debut && fin && fin <= debut) return 'La date de fin doit être postérieure à la date de début.';
+  if (franchiseDebut && franchiseFin && franchiseFin < franchiseDebut) {
+    return 'La fin de la franchise ne peut pas précéder son début.';
+  }
+  return null;
+}
+
+/** Un AUTRE bail actif du lot chevauchant [debut, fin] (fin nulle = sans terme) : motif du refus, ou null. */
+async function chevauchement(lotId: number, debut: string, fin: string | null, exclureBailId?: number): Promise<string | null> {
+  const r = await pool.query<{ code: string }>(
+    `SELECT code FROM baux
+      WHERE lot_id = $1 AND status = 'actif' AND id <> COALESCE($4::int, 0)
+        AND start_date <= COALESCE($3::date, 'infinity'::date)
+        AND COALESCE(end_date, 'infinity'::date) >= $2::date
+      ORDER BY start_date LIMIT 1`,
+    [lotId, debut, fin, exclureBailId ?? null],
+  );
+  return r.rows.length ? `Refusé : le lot a déjà un bail actif sur ces dates (${r.rows[0].code}).` : null;
+}
 
 type ArgsBail = { code: string; lot_id: number; locataire_id: number; start_date: string; end_date?: string; [k: string]: unknown };
 
@@ -306,22 +367,14 @@ const creerBail = outilEcriture<ArgsBail>({
       [args.lot_id],
     );
     if (!lot.rows.length) return { erreur: INTROUVABLE('Lot') };
-    const loc = await pool.query(`SELECT ${NOM_LOCATAIRE} AS nom FROM locataires WHERE id = $1`, [args.locataire_id]);
+    const loc = await pool.query(`SELECT ${NOM_LOCATAIRE} AS nom FROM locataires LOC WHERE id = $1`, [args.locataire_id]);
     if (!loc.rows.length) return { erreur: INTROUVABLE('Locataire') };
-    if (args.end_date && args.end_date <= args.start_date) return { erreur: 'La date de fin doit être postérieure à la date de début.' };
+    const dates = verifierDates(args.start_date, args.end_date ?? null, args.franchise_start_date as string | undefined, args.franchise_end_date as string | undefined);
+    if (dates) return { erreur: dates };
     const pris = await pool.query(`SELECT 1 FROM baux WHERE code = $1`, [args.code]);
     if (pris.rows.length) return { erreur: `Le code de bail ${args.code} existe déjà.` };
-    const chevauche = await pool.query<{ code: string }>(
-      `SELECT code FROM baux
-        WHERE lot_id = $1 AND status = 'actif'
-          AND start_date <= COALESCE($3::date, 'infinity'::date)
-          AND COALESCE(end_date, 'infinity'::date) >= $2::date
-        ORDER BY start_date LIMIT 1`,
-      [args.lot_id, args.start_date, args.end_date ?? null],
-    );
-    if (chevauche.rows.length) {
-      return { erreur: `Refusé : le lot a déjà un bail actif sur ces dates (${chevauche.rows[0].code}).` };
-    }
+    const chevauche = await chevauchement(args.lot_id, args.start_date, args.end_date ?? null);
+    if (chevauche) return { erreur: chevauche };
     const { lot_id: _l, locataire_id: _lo, ...bail } = args;
     return { apercu: { action: 'Créer un bail', lot: lot.rows[0].libelle, locataire: loc.rows[0].nom, bail } };
   },
@@ -357,7 +410,7 @@ async function verifierVides(
     if (!vide) return { erreur: dejaRempli(champ) };
   }
   const changements: Changement[] = champs.map(([champ, apres]) => ({ champ, avant: null, apres }));
-  return { apercu: { [quoi.toLowerCase()]: ligne.libelle, changements }, etat: ligne };
+  return { apercu: { [quoi.toLowerCase()]: ligne.libelle, changements }, etat: ligne, instantane: ligne };
 }
 
 const completerLot = outilEcriture<{ lot_id: number; surface?: number; type?: string }>({
@@ -405,7 +458,7 @@ const completerLocataire = outilEcriture<{ locataire_id: number; [k: string]: un
   verifier(_a, args) {
     return verifierVides(
       `SELECT ${NOM_LOCATAIRE} AS libelle, email, phone, address, city, postal_code
-         FROM locataires WHERE id = $1 FOR UPDATE`,
+         FROM locataires LOC WHERE id = $1 FOR UPDATE`,
       args.locataire_id, 'Locataire', args, 'locataire_id',
       (champ) => `Ce champ est déjà rempli (${champ}) ; le corriger se fait à l'écran.`,
     ) as Promise<Verification<undefined>>;
@@ -437,6 +490,10 @@ const NUMERIQUES = new Set([
 ]);
 
 type Bail = Record<string, any>;
+
+/** Les valeurs modifiables d'un bail, lisibles : l'instantane d'un apercu. */
+const instantaneBail = (bail: Bail) =>
+  Object.fromEntries([...CORPS_UPDATE_BAIL, ...Object.keys(COMPLEMENTS_BAIL)].map((k) => [k, lisible(k, bail[k])]));
 
 const lireBail = async (id: number): Promise<Bail | null> =>
   (await pool.query(`SELECT * FROM baux WHERE id = $1 FOR UPDATE`, [id])).rows[0] ?? null;
@@ -488,6 +545,7 @@ const completerBail = outilEcriture<{ bail_id: number; [k: string]: unknown }, B
     return {
       apercu: { bail: bail.code, changements: champs.map(([champ, apres]) => ({ champ, avant: null, apres })) },
       etat: bail,
+      instantane: instantaneBail(bail),
     };
   },
   ecrire(a, args, bail) {
@@ -497,8 +555,9 @@ const completerBail = outilEcriture<{ bail_id: number; [k: string]: unknown }, B
 
 const modifierBail = outilEcriture<{ bail_id: number; [k: string]: unknown }, Bail>({
   nom: 'modifier_bail',
+  destructif: true,
   description:
-    'Corrige un bail existant : loyer, charges, TVA, dates, préavis, montant du dépôt, franchise, fréquence de quittancement, date de dernière indexation, budget de charges, taxe foncière. La date de fin doit rester postérieure à aujourd\'hui. Le statut, la reprise et la réception du dépôt se changent à l\'écran. Premier appel : aperçu avant/après et jeton de confirmation, rien n\'est enregistré. Second appel avec les mêmes arguments et « confirmation » : enregistrement.',
+    'Corrige un bail existant : loyer, charges, TVA, dates, préavis, montant du dépôt, franchise, fréquence de quittancement, date de dernière indexation, budget de charges, taxe foncière. La date de fin doit rester postérieure à aujourd\'hui, et celle d\'un bail déjà échu ne se change pas ici. Le statut, la reprise et la réception du dépôt se changent à l\'écran. Premier appel : aperçu avant/après et jeton de confirmation, rien n\'est enregistré. Second appel avec les mêmes arguments et « confirmation » : enregistrement.',
   entite: 'bail',
   schema: z
     .object({
@@ -514,22 +573,37 @@ const modifierBail = outilEcriture<{ bail_id: number; [k: string]: unknown }, Ba
     const bail = await lireBail(args.bail_id);
     if (!bail) return { erreur: INTROUVABLE('Bail') };
 
+    // Spec § 13.4 : la date de fin reste future. Un bail deja echu ne se
+    // rouvre pas ici (fin de bail, panier 3) ; la nouvelle date doit etre future.
     const fin = args.end_date as string | undefined;
     if (fin !== undefined) {
       const auj = aujourdhuiParis();
+      const finActuelle = ymd(bail.end_date);
+      if (finActuelle !== null && finActuelle <= auj) {
+        return { erreur: `Ce bail est arrivé à son terme le ${finActuelle} : sa date de fin ne se change pas ici. Une fin de bail ou une prolongation se gère à l'écran.` };
+      }
       if (fin <= auj) {
         return { erreur: `La date de fin doit rester postérieure à aujourd'hui (${auj}). Une fin de bail se fait à l'écran.` };
       }
     }
-    const debut = (args.start_date as string | undefined) ?? ymd(bail.start_date);
+    const debut = (args.start_date as string | undefined) ?? ymd(bail.start_date)!;
     const finRetenue = fin ?? ymd(bail.end_date);
-    if (debut && finRetenue && finRetenue <= debut) return { erreur: 'La date de fin doit être postérieure à la date de début.' };
+    const dates = verifierDates(
+      debut, finRetenue,
+      (args.franchise_start_date as string | undefined) ?? ymd(bail.franchise_start_date),
+      (args.franchise_end_date as string | undefined) ?? ymd(bail.franchise_end_date),
+    );
+    if (dates) return { erreur: dates };
+    if (args.start_date !== undefined || fin !== undefined) {
+      const chevauche = await chevauchement(bail.lot_id, debut, finRetenue, bail.id);
+      if (chevauche) return { erreur: chevauche };
+    }
 
     const changements: Changement[] = champs
       .map(([champ, apres]) => ({ champ, avant: lisible(champ, bail[champ]), apres }))
       .filter((c) => c.avant !== c.apres);
     if (!changements.length) return { erreur: 'Aucun changement : les valeurs demandées sont déjà celles du bail.' };
-    return { apercu: { bail: bail.code, changements }, etat: bail };
+    return { apercu: { bail: bail.code, changements }, etat: bail, instantane: instantaneBail(bail) };
   },
   ecrire(a, args, bail) {
     return majBail(a, bail, champsFournis(args, 'bail_id'));
