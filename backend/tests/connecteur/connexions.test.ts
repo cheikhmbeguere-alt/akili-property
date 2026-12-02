@@ -119,6 +119,27 @@ describe('interrupteur et applications connectees', () => {
     await appel(sup, 'PUT', `/tenants/${tB}`, { mode: 'client' })
   })
 
+  it('passer de client a cabinet revoque les jetons des non superadmins, garde ceux du superadmin', async () => {
+    const ed = await connecter(edB, tB)
+    const sa = await connecter(sup, tB)
+    const verifierCode = randomBytes(32).toString('base64url')
+    const code = await emettreCode({
+      clientId, userId: edB, tenantId: tB, redirectUri: RETOUR, resource: RESSOURCE,
+      codeChallenge: createHash('sha256').update(verifierCode).digest('base64url'),
+    })
+    expect((await appel(sup, 'PUT', `/tenants/${tB}`, { mode: 'cabinet' })).status).toBe(200)
+    expect(await mode(tB)).toBe('cabinet')
+    expect(await verifierAcces(ed.access_token)).toBeNull()
+    expect(await refuse(renouveler({ refreshToken: ed.refresh_token, clientId }))).toBe('invalid_grant')
+    expect(await refuse(echangerCode({ code, clientId, redirectUri: RETOUR, codeVerifier: verifierCode, resource: RESSOURCE }))).toBe('invalid_grant')
+    // Repasser en client ne restaure pas l'ancienne connexion de l'editeur.
+    await appel(sup, 'PUT', `/tenants/${tB}`, { mode: 'client' })
+    expect(await resoudreAppelant(ed.access_token)).toBeNull()
+    // Le superadmin garde la sienne.
+    expect(await resoudreAppelant(sa.access_token)).not.toBeNull()
+    expect(await refuse(renouveler({ refreshToken: sa.refresh_token, clientId }))).toBe('ok')
+  })
+
   it('le superadmin voit et coupe les connexions d un client', async () => {
     await connecter(edA, tA)
     const l = await (await appel(sup, 'GET', `/tenants/${tA}/connexions`)).json()

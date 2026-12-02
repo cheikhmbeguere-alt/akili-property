@@ -46,4 +46,12 @@ describe('migration 027 connecteur Claude', () => {
       expect(rows[0], t).toEqual({ s: true, i: true, u: true, d: true })
     }
   })
+
+  it('oauth_jetons est indexe sur tenant_id (coupure d un client)', async () => {
+    const { rows } = await rawPool.query(
+      `SELECT indexdef FROM pg_indexes WHERE tablename = 'oauth_jetons' AND indexname = 'idx_oauth_jetons_tenant'`,
+    )
+    expect(rows).toHaveLength(1)
+    expect(rows[0].indexdef).toMatch(/\(tenant_id\)/)
+  })
 })

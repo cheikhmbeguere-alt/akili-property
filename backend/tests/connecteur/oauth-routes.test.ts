@@ -190,6 +190,19 @@ describe('routes OAuth du connecteur Claude', () => {
     expect((await sansListe.json()).error).toBe('invalid_client_metadata')
   })
 
+  it('inscription : claude.ai et claude.com acceptes, ensemble ou seuls', async () => {
+    const COM = 'https://claude.com/api/mcp/auth_callback'
+    for (const uris of [[RETOUR, COM], [COM], [RETOUR]]) {
+      const r = await fetch(`${base}/oauth/register`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ client_name: `${MARQUE} Claude`, redirect_uris: uris, token_endpoint_auth_method: 'none' }),
+      })
+      expect(r.status).toBe(201)
+      expect((await r.json()).redirect_uris).toEqual(uris)
+    }
+  })
+
   it('authorize avec redirect_uri hors liste : 400 sans redirection', async () => {
     const clientId = await inscrire()
     const { challenge } = pkce()

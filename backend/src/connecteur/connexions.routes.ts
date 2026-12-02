@@ -56,7 +56,9 @@ router.put('/tenants/:id', async (req: AuthRequest, res: Response) => {
     const r = await pool.query('UPDATE tenants SET connecteur_claude = $1 WHERE id = $2 RETURNING id', [mode, id]);
     if (r.rowCount === 0) return res.status(404).json({ error: 'Client introuvable' });
     // Eteindre coupe aussi les connexions : rallumer ne doit pas restaurer d'anciens jetons.
+    // Passer en `cabinet` coupe de meme celles des comptes du client (les superadmins gardent les leurs).
     if (mode === 'eteint') await revoquerTenant(id);
+    else if (mode === 'cabinet') await revoquerTenant(id, { saufSuperadmins: true });
     res.json({ id, mode });
   } catch (e) {
     console.error('connecteur interrupteur error:', e);

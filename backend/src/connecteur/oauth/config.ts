@@ -1,6 +1,10 @@
 // Constantes OAuth du connecteur Claude. Spec : docs/superpowers/specs/2026-12-02-connecteur-claude-design.md § 5.
 
-const sansBarreFinale = (u: string) => u.replace(/\/+$/, '');
+/** Une adresse sans barre(s) finale(s) : `https://x/api/mcp/` vaut `https://x/api/mcp`. */
+export const sansBarreFinale = (u: string) => u.replace(/\/+$/, '');
+
+/** Defi PKCE S256 : base64url d'un SHA-256, 43 caracteres. */
+export const DEFI_PKCE = /^[A-Za-z0-9_-]{43}$/;
 
 /** L'emetteur OAuth : l'origine publique de l'appli. */
 export const EMETTEUR: string = sansBarreFinale(process.env.PUBLIC_URL || 'https://akiliproperty.fr');
@@ -20,7 +24,10 @@ export const DUREE_RENOUVELLEMENT_S = 30 * 24 * 3600;
  * d'inscrire un faux client et de pieger quelqu'un avec une vraie page de
  * consentement akiliproperty. Comparaison au caractere pres.
  */
-const RETOURS = ['https://claude.ai/api/mcp/auth_callback'];
+const RETOURS = [
+  'https://claude.ai/api/mcp/auth_callback',
+  'https://claude.com/api/mcp/auth_callback',
+];
 
 /** Hors production seulement : `OAUTH_RETOURS_DEV`, separees par des virgules (MCP Inspector en local). */
 function retoursDev(): string[] {

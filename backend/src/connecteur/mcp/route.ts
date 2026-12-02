@@ -21,7 +21,7 @@ export const LIMITE_APPELS_MINUTE = 60;
 export const LIMITE_ECRITURES_MINUTE = 20;
 export const LIMITE_ECHECS_IP_MINUTE = 300;
 
-type Requete = Request & { appelant?: Appelant; cleJeton?: string };
+type Requete = Request & { appelant?: Appelant; cleJeton?: string; jetonBrut?: string };
 
 const refuser401 = (res: Response) =>
   res
@@ -115,14 +115,14 @@ router.post(
     const m = /^Bearer\s+(\S+)\s*$/i.exec(req.headers.authorization ?? '');
     if (m) {
       (req as Requete).cleJeton = empreinte(m[1]);
-      (req as any).jetonBrut = m[1];
+      (req as Requete).jetonBrut = m[1];
     }
     next();
   },
   limiteEchecsIp,
   // 1. Jeton present ; la cle de debit est l'empreinte du jeton.
   (req: Request, res: Response, next: NextFunction) => {
-    if (!(req as any).jetonBrut) return refuser401(res);
+    if (!(req as Requete).jetonBrut) return refuser401(res);
     next();
   },
   // 2. Debit global (60/min), avant tout acces a la base.
@@ -130,7 +130,7 @@ router.post(
   // 3. Jeton valide, compte actif, interrupteur du client.
   async (req: Request, res: Response, next: NextFunction) => {
     try {
-      const a = await resoudreAppelant((req as any).jetonBrut);
+      const a = await resoudreAppelant((req as Requete).jetonBrut!);
       if (!a) return refuser401(res);
       memoriserValide((req as Requete).cleJeton!);
       (req as Requete).appelant = a;

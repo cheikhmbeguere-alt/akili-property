@@ -3,7 +3,7 @@ import rateLimit from 'express-rate-limit';
 import { z } from 'zod';
 import pool, { rawPool } from '../../config/database';
 import { authMiddleware, AuthRequest } from '../../middleware/auth.middleware';
-import { EMETTEUR, RESSOURCE, retourAutorise } from './config';
+import { DEFI_PKCE, EMETTEUR, RESSOURCE, retourAutorise, sansBarreFinale } from './config';
 import { echangerCode, emettreCode, ErreurOAuth, inscrireClient, renouveler, revoquer } from './service';
 
 // Routes OAuth 2.1 du connecteur Claude. Spec : docs/superpowers/specs/2026-12-02-connecteur-claude-design.md § 5.
@@ -18,8 +18,6 @@ import { echangerCode, emettreCode, ErreurOAuth, inscrireClient, renouveler, rev
 // (jeton de session de l'appli) restent sans CORS : seule l'appli les appelle.
 
 const router = Router();
-
-const sansBarreFinale = (u: string) => u.replace(/\/+$/, '');
 
 // ── Reponses communes ────────────────────────────────────────────────────────
 
@@ -155,7 +153,7 @@ async function retourVerifie(clientId: string, redirectUri: string): Promise<Cli
 function defautDemande(d: Demande): { error: string; description: string } | null {
   if (d.response_type !== 'code') return { error: 'unsupported_response_type', description: 'Seul response_type=code est accepte.' };
   if (d.code_challenge_method !== 'S256') return { error: 'invalid_request', description: 'PKCE S256 obligatoire.' };
-  if (!/^[A-Za-z0-9_-]{43}$/.test(d.code_challenge)) return { error: 'invalid_request', description: 'code_challenge invalide.' };
+  if (!DEFI_PKCE.test(d.code_challenge)) return { error: 'invalid_request', description: 'code_challenge invalide.' };
   if (sansBarreFinale(d.resource) !== RESSOURCE) return { error: 'invalid_target', description: 'Ressource inconnue.' };
   return null;
 }

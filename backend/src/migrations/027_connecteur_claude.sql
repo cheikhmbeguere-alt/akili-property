@@ -48,6 +48,7 @@ CREATE TABLE IF NOT EXISTS oauth_jetons (
 );
 CREATE INDEX IF NOT EXISTS idx_oauth_jetons_famille ON oauth_jetons(famille);
 CREATE INDEX IF NOT EXISTS idx_oauth_jetons_user ON oauth_jetons(user_id);
+CREATE INDEX IF NOT EXISTS idx_oauth_jetons_tenant ON oauth_jetons(tenant_id);
 
 CREATE TABLE IF NOT EXISTS mcp_confirmations (
   empreinte      TEXT PRIMARY KEY,

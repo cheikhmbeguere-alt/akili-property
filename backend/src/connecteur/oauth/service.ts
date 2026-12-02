@@ -1,7 +1,7 @@
 import { randomUUID } from 'crypto';
 import { rawPool } from '../../config/database';
 import { empreinte, jetonAleatoire, verifierPkce } from './crypto';
-import { DUREE_ACCES_S, DUREE_CODE_S, DUREE_RENOUVELLEMENT_S, RESSOURCE, retourAutorise } from './config';
+import { DEFI_PKCE, DUREE_ACCES_S, DUREE_CODE_S, DUREE_RENOUVELLEMENT_S, RESSOURCE, retourAutorise, sansBarreFinale } from './config';
 
 // Serveur d'autorisation OAuth 2.1 du connecteur Claude : codes, jetons,
 // rotation, revocation. Spec : docs/superpowers/specs/2026-12-02-connecteur-claude-design.md § 5.
@@ -29,10 +29,6 @@ export class ErreurOAuth extends Error {
   }
 }
 
-const sansBarreFinale = (u: string) => u.replace(/\/+$/, '');
-
-/** Defi PKCE S256 : base64url d'un SHA-256, 43 caracteres. */
-const DEFI = /^[A-Za-z0-9_-]{43}$/;
 
 // ── Inscription (RFC 7591) ───────────────────────────────────────────────────
 
@@ -77,7 +73,7 @@ export async function emettreCode(p: {
   if (typeof p.resource !== 'string' || sansBarreFinale(p.resource) !== RESSOURCE) {
     throw new ErreurOAuth('invalid_target', 'Ressource inconnue.');
   }
-  if (typeof p.codeChallenge !== 'string' || !DEFI.test(p.codeChallenge)) {
+  if (typeof p.codeChallenge !== 'string' || !DEFI_PKCE.test(p.codeChallenge)) {
     throw new ErreurOAuth('invalid_request', 'PKCE S256 obligatoire.');
   }
   if (!Number.isInteger(p.userId) || !Number.isInteger(p.tenantId)) {
@@ -123,11 +119,15 @@ export async function revoquerFamille(famille: string): Promise<void> {
   await rawPool.query('UPDATE oauth_jetons SET revoque_le = now() WHERE famille = $1 AND revoque_le IS NULL', [famille]);
 }
 
-/** Coupe toutes les connexions d'un client (interrupteur passe a `eteint`). */
-export async function revoquerTenant(tenantId: number): Promise<void> {
-  await rawPool.query('UPDATE oauth_jetons SET revoque_le = now() WHERE tenant_id = $1 AND revoque_le IS NULL', [tenantId]);
+/** Coupe les connexions d'un client : toutes (`eteint`), ou celles des non superadmins (`cabinet`). */
+export async function revoquerTenant(tenantId: number, opts: { saufSuperadmins?: boolean } = {}): Promise<void> {
+  // Mode `cabinet` : seuls les superadmins gardent l'acces, on ne coupe que les autres.
+  const filtre = opts.saufSuperadmins
+    ? ` AND NOT EXISTS (SELECT 1 FROM users u WHERE u.id = user_id AND u.role = 'superadmin')`
+    : '';
+  await rawPool.query(`UPDATE oauth_jetons SET revoque_le = now() WHERE tenant_id = $1 AND revoque_le IS NULL${filtre}`, [tenantId]);
   // Un code emis juste avant ne doit pas pouvoir etre echange apres.
-  await rawPool.query('UPDATE oauth_codes SET utilise_le = now() WHERE tenant_id = $1 AND utilise_le IS NULL', [tenantId]);
+  await rawPool.query(`UPDATE oauth_codes SET utilise_le = now() WHERE tenant_id = $1 AND utilise_le IS NULL${filtre}`, [tenantId]);
 }
 
 const refusCode = () => new ErreurOAuth('invalid_grant', 'Code invalide, expiré ou déjà utilisé.');
