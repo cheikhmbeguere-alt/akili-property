@@ -40,6 +40,7 @@ export function versJsonSchema(s: z.ZodTypeAny): Record<string, unknown> {
       type: 'object',
       properties: Object.fromEntries(Object.entries(shape).map(([k, v]) => [k, versJsonSchema(v)])),
       ...(required.length ? { required } : {}),
+      ...(s._def.unknownKeys === 'strict' ? { additionalProperties: false } : {}),
     };
   } else r = d;
   return desc && !r.description ? { ...r, description: desc } : r;
@@ -96,8 +97,12 @@ async function appelerOutil(params: Record<string, unknown>, a: Appelant): Promi
   const brut = params.arguments === undefined ? {} : params.arguments;
   const v = o.schema.safeParse(brut);
   if (!v.success) {
+    // Un champ inconnu (schema `.strict()`) est nomme : Claude doit savoir lequel retirer.
     const detail = v.error.issues
-      .map((i) => (i.path.length ? `${i.path.join('.')} : ${i.message}` : i.message))
+      .map((i) =>
+        i.code === 'unrecognized_keys'
+          ? `Champ non accepté par cet outil : ${i.keys.join(', ')}. Ce qui n'est pas dans sa description se saisit à l'écran.`
+          : i.path.length ? `${i.path.join('.')} : ${i.message}` : i.message)
       .join(' ; ');
     return refus(`Arguments invalides. ${detail}`);
   }

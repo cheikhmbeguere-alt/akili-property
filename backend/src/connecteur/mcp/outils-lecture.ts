@@ -16,7 +16,7 @@ const MAX_JOURS_PERIODE = 366;
 const DATE = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Date attendue au format AAAA-MM-JJ.');
 
 /** Date SQL (objet Date local ou texte) en AAAA-MM-JJ. */
-function ymd(v: unknown): string | null {
+export function ymd(v: unknown): string | null {
   if (!v) return null;
   if (v instanceof Date) {
     return `${v.getFullYear()}-${String(v.getMonth() + 1).padStart(2, '0')}-${String(v.getDate()).padStart(2, '0')}`;
@@ -24,16 +24,19 @@ function ymd(v: unknown): string | null {
   return String(v).slice(0, 10);
 }
 
-/** Reponse d'un controleur : 2xx = contenu, sinon erreur d'outil lisible (jamais d'exception). */
-export function resultatControleur(r: ReponseControleur): ResultatOutil {
+/**
+ * Reponse d'un controleur : 2xx = contenu, sinon erreur d'outil lisible (jamais
+ * d'exception). `operation` nomme ce qui a echoue dans le message.
+ */
+export function resultatControleur(r: ReponseControleur, operation: 'lecture' | 'écriture' = 'lecture'): ResultatOutil {
   if (r.status >= 200 && r.status < 300) return { contenu: r.corps };
-  if (r.status === 401 || r.status === 403) return { contenu: null, erreur: 'Accès refusé : vos droits ne permettent pas cette lecture.' };
+  const detail = typeof r.corps?.error === 'string' ? ` ${r.corps.error}` : '';
+  if (r.status === 401 || r.status === 403) return { contenu: null, erreur: `Accès refusé : vos droits ne permettent pas cette ${operation}.` };
   if (r.status === 404) return { contenu: null, erreur: 'Introuvable, ou hors de votre périmètre.' };
-  if (r.status === 400) {
-    const m = typeof r.corps?.error === 'string' ? ` ${r.corps.error}` : '';
-    return { contenu: null, erreur: `Paramètres invalides.${m}` };
-  }
-  return { contenu: null, erreur: 'Une erreur est survenue pendant la lecture. Réessayez dans un instant.' };
+  if (r.status === 400) return { contenu: null, erreur: `Paramètres invalides.${detail}` };
+  if (r.status === 409) return { contenu: null, erreur: `Conflit avec une donnée existante.${detail}` };
+  const pendant = operation === 'lecture' ? 'la lecture' : 'l\'écriture';
+  return { contenu: null, erreur: `Une erreur est survenue pendant ${pendant}. Réessayez dans un instant.` };
 }
 
 const sciQuery = (sci_id?: number) => (sci_id ? { sci_id: String(sci_id) } : {});

@@ -32,6 +32,8 @@ export async function nettoyer(marque: string) {
   await rawPool.query(`DELETE FROM oauth_jetons WHERE client_id IN (SELECT client_id FROM oauth_clients WHERE nom LIKE '${marque}%')`)
   await rawPool.query(`DELETE FROM oauth_codes WHERE client_id IN (SELECT client_id FROM oauth_clients WHERE nom LIKE '${marque}%')`)
   await rawPool.query(`DELETE FROM oauth_clients WHERE nom LIKE '${marque}%'`)
+  await rawPool.query(`DELETE FROM mcp_confirmations WHERE user_id IN (SELECT id FROM users WHERE email LIKE '${marque}-%')`)
+  await rawPool.query(`DELETE FROM audit_logs WHERE user_id IN (SELECT id FROM users WHERE email LIKE '${marque}-%')`)
   await rawPool.query(`DELETE FROM users WHERE email LIKE '${marque}-%'`)
   await enSuperadmin(async (c) => {
     await c.query(`DELETE FROM encaissements WHERE reference LIKE '${marque}-%'`)

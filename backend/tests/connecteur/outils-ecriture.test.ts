@@ -1,0 +1,332 @@
+// Outils d'ecriture du connecteur Claude : paniers 1 et 2 seulement, apercu
+// puis confirmation a usage unique, champs interdits refuses par leur nom,
+// trace « via Claude ». RLS reelle sur la base property_connecteur.
+// Spec : docs/superpowers/specs/2026-12-02-connecteur-claude-design.md § 2, § 7, § 13.
+import { describe, it, expect, beforeAll, afterAll } from 'vitest'
+import { rawPool } from '../../src/config/database'
+import { executer, type Appelant } from '../../src/connecteur/mcp/contexte'
+import { outil } from '../../src/connecteur/mcp/outils'
+import { traiterMessage } from '../../src/connecteur/mcp/protocole'
+import { enregistrerOutilsLecture } from '../../src/connecteur/mcp/outils-lecture'
+import { enregistrerOutilsEcriture } from '../../src/connecteur/mcp/outils-ecriture'
+import {
+  enSuperadmin, nettoyer, creerTenant, creerSciImmeuble, creerLot, creerLocataire,
+  creerCompte, inscrire, appelantReel,
+} from './fixtures'
+
+const M = 'test-outils-ecriture'
+const MESSAGE = 'Rien n’est enregistré. Rappeler avec confirmation pour valider.'
+
+const t = { A: 0, B: 0 }
+const id = { sciA: 0, immA: 0, lotOccupe: 0, lotVide: 0, lotB: 0, locA: 0, bailA: 0, adminA: 0 }
+let aA: Appelant
+let aA2: Appelant
+let viewer: Appelant
+
+async function appeler(a: Appelant, nom: string, args: unknown = {}) {
+  const o = outil(nom)
+  if (!o) throw new Error(`outil absent : ${nom}`)
+  return executer(a, () => o.executer(a, o.schema.parse(args)))
+}
+
+/** Premier appel (apercu) puis second avec la confirmation rendue. */
+async function confirmer(a: Appelant, nom: string, args: Record<string, unknown>) {
+  const p = await appeler(a, nom, args)
+  expect(p.erreur, JSON.stringify(p)).toBeUndefined()
+  const jeton = (p.contenu as any).confirmation
+  return { apercu: p, ecrit: await appeler(a, nom, { ...args, confirmation: jeton }), jeton }
+}
+
+const appelRpc = (a: Appelant, name: string, args: unknown) =>
+  traiterMessage({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }, a) as Promise<any>
+
+const nb = async (sql: string, p: unknown[]) =>
+  Number((await enSuperadmin((c) => c.query(sql, p))).rows[0].n)
+
+const bailNeuf = (suffixe: string, extra: Record<string, unknown> = {}) => ({
+  code: `${M}-Bail-${suffixe}`, lot_id: id.lotVide, locataire_id: id.locA,
+  start_date: '2026-01-01', loyer_ht: 1000, charges_ht: 100, ...extra,
+})
+
+beforeAll(async () => {
+  await nettoyer(M)
+  t.A = await creerTenant(M, 'A')
+  t.B = await creerTenant(M, 'B')
+  const a = await creerSciImmeuble(M, 'A', t.A)
+  const b = await creerSciImmeuble(M, 'B', t.B)
+  id.sciA = a.sci
+  id.immA = a.immeuble
+  id.lotOccupe = await creerLot(a.immeuble, 'L1', 'Lot occupe', 50, 'bureau')
+  id.lotVide = await creerLot(a.immeuble, 'L2', 'Lot vide', 0, null)
+  id.lotB = await creerLot(b.immeuble, 'L1', 'Lot B', 40, 'bureau')
+  id.locA = await creerLocataire(M, 'Dupont', t.A, null)
+  id.bailA = await enSuperadmin(async (c) => {
+    const r = await c.query<{ id: number }>(
+      `INSERT INTO baux (code, lot_id, locataire_id, start_date, loyer_ht, charges_ht, status,
+                         budget_charges_annuel, solde_reprise, solde_reprise_date, loyer_reprise)
+       VALUES ($1, $2, $3, '2020-01-01', 1000, 100, 'actif', 1200, 300, '2025-12-31', 950) RETURNING id`,
+      [`${M}-Bail-A`, id.lotOccupe, id.locA],
+    )
+    return r.rows[0].id
+  })
+  id.adminA = await creerCompte(M, 'admin-a', 'admin', t.A)
+  const admin2 = await creerCompte(M, 'admin-a2', 'admin', t.A)
+  const lecteur = await creerCompte(M, 'viewer-a', 'viewer', t.A)
+  const clientId = await inscrire(M)
+  aA = await appelantReel(clientId, id.adminA, t.A)
+  aA2 = await appelantReel(clientId, admin2, t.A)
+  viewer = await appelantReel(clientId, lecteur, t.A)
+  enregistrerOutilsLecture()
+  enregistrerOutilsEcriture()
+})
+
+afterAll(async () => {
+  await nettoyer(M)
+  await rawPool.end()
+})
+
+describe.sequential('paniers', () => {
+  it('tools/list ne contient aucun outil hors des paniers 1 et 2', async () => {
+    enregistrerOutilsEcriture() // idempotent
+    const r = await traiterMessage({ jsonrpc: '2.0', id: 1, method: 'tools/list' }, aA)
+    const noms = (r!.result as any).tools.map((o: any) => o.name).sort()
+    expect(noms).toEqual([
+      'completer_bail', 'completer_locataire', 'completer_lot', 'creer_bail', 'creer_immeuble',
+      'creer_locataire', 'creer_lot', 'elements_manquants', 'encaissements', 'etat_locatif',
+      'impayes', 'indexations_a_venir', 'modifier_bail', 'rechercher',
+    ])
+    for (const o of (r!.result as any).tools) expect(o.description).not.toContain('—')
+    const bail = (r!.result as any).tools.find((o: any) => o.name === 'creer_bail')
+    expect(bail.inputSchema.additionalProperties).toBe(false)
+    expect(bail.annotations.readOnlyHint).toBe(false)
+    for (const interdit of ['status', 'solde_reprise', 'solde_reprise_date', 'loyer_reprise', 'depot_garantie_received_date', 'user_id', 'tenant_id', 'role']) {
+      expect(Object.keys(bail.inputSchema.properties)).not.toContain(interdit)
+    }
+  })
+
+  it('viewer : tools/call creer_lot refuse', async () => {
+    const r = await appelRpc(viewer, 'creer_lot', { immeuble_id: id.immA, code: `${M}-LV`, surface: 10 })
+    expect(r.result.isError).toBe(true)
+    // Defense en profondeur : meme appele directement, l'outil refuse un viewer.
+    const d = await appeler(viewer, 'creer_lot', { immeuble_id: id.immA, code: `${M}-LV`, surface: 10 })
+    expect(d.erreur).toMatch(/lecture seule/)
+    expect(await nb(`SELECT count(*) n FROM lots WHERE code = $1`, [`${M}-LV`])).toBe(0)
+    expect(await nb(`SELECT count(*) n FROM mcp_confirmations WHERE user_id = $1`, [viewer.userId])).toBe(0)
+  })
+
+  it('creer_bail refuse solde_reprise', async () => {
+    const r = await appelRpc(aA, 'creer_bail', bailNeuf('Rep', { solde_reprise: 500 }))
+    expect(r.result.isError).toBe(true)
+    expect(r.result.content[0].text).toContain('solde_reprise')
+    for (const champ of ['status', 'solde_reprise_date', 'loyer_reprise', 'depot_garantie_received_date', 'user_id', 'tenant_id']) {
+      const x = await appelRpc(aA, 'creer_bail', bailNeuf('Rep', { [champ]: champ === 'status' ? 'actif' : 1 }))
+      expect(x.result.isError, champ).toBe(true)
+      expect(x.result.content[0].text, champ).toContain(champ)
+    }
+  })
+
+  it('modifier_bail refuse status', async () => {
+    const r = await appelRpc(aA, 'modifier_bail', { bail_id: id.bailA, status: 'termine' })
+    expect(r.result.isError).toBe(true)
+    expect(r.result.content[0].text).toContain('status')
+  })
+
+  it('completer_bail refuse un champ du panier 2', async () => {
+    const r = await appelRpc(aA, 'completer_bail', { bail_id: id.bailA, loyer_ht: 2000 })
+    expect(r.result.isError).toBe(true)
+    expect(r.result.content[0].text).toContain('loyer_ht')
+  })
+})
+
+describe.sequential('apercu et confirmation', () => {
+  it('sans confirmation : rien en base', async () => {
+    const r = await appeler(aA, 'creer_bail', bailNeuf('Neuf'))
+    expect(r.erreur).toBeUndefined()
+    const c = r.contenu as any
+    expect(c.message).toBe(MESSAGE)
+    expect(typeof c.confirmation).toBe('string')
+    expect(c.confirmation.length).toBeGreaterThanOrEqual(43)
+    expect(c.apercu).toBeTruthy()
+    expect(await nb(`SELECT count(*) n FROM baux WHERE code = $1`, [`${M}-Bail-Neuf`])).toBe(0)
+    // Seule l'empreinte du jeton est stockee.
+    expect(await nb(`SELECT count(*) n FROM mcp_confirmations WHERE empreinte = $1`, [c.confirmation])).toBe(0)
+  })
+
+  it('confirmation : ecrit et trace mcp:creer_bail via claude', async () => {
+    const { ecrit } = await confirmer(aA, 'creer_bail', bailNeuf('Neuf'))
+    expect(ecrit.erreur).toBeUndefined()
+    const b = await enSuperadmin((c) => c.query(`SELECT id, status, solde_reprise FROM baux WHERE code = $1`, [`${M}-Bail-Neuf`]))
+    expect(b.rows).toHaveLength(1)
+    expect(b.rows[0].status).toBe('actif')
+    const log = await rawPool.query(
+      `SELECT user_id, entity_type, entity_id, details FROM audit_logs WHERE action = 'mcp:creer_bail' AND entity_id = $1`,
+      [b.rows[0].id],
+    )
+    expect(log.rows).toHaveLength(1)
+    expect(log.rows[0]).toMatchObject({ user_id: id.adminA, entity_type: 'bail', details: { via: 'claude', superadmin: false } })
+    // La ligne du controleur est aussi la.
+    expect(await nb(`SELECT count(*) n FROM audit_logs WHERE action = 'create' AND entity_type = 'bail' AND entity_id = $1`, [b.rows[0].id])).toBe(1)
+  })
+
+  it('confirmation refusee si arguments changes', async () => {
+    const p = await appeler(aA, 'creer_locataire', { code: `${M}-Loc-Chg`, type: 'particulier', first_name: 'Anne', last_name: 'Martin' })
+    const r = await appeler(aA, 'creer_locataire', {
+      code: `${M}-Loc-Chg`, type: 'particulier', first_name: 'Anne', last_name: 'Martine', confirmation: (p.contenu as any).confirmation,
+    })
+    expect(r.erreur).toMatch(/confirmation/i)
+    expect(await nb(`SELECT count(*) n FROM locataires WHERE code = $1`, [`${M}-Loc-Chg`])).toBe(0)
+  })
+
+  it('confirmation reutilisee : refus', async () => {
+    const args = { code: `${M}-Loc-Reu`, type: 'particulier', first_name: 'Paul', last_name: 'Reutil' }
+    const { ecrit, jeton } = await confirmer(aA, 'creer_locataire', args)
+    expect(ecrit.erreur).toBeUndefined()
+    const encore = await appeler(aA, 'creer_locataire', { ...args, confirmation: jeton })
+    expect(encore.erreur).toMatch(/confirmation/i)
+    expect(await nb(`SELECT count(*) n FROM locataires WHERE code = $1`, [`${M}-Loc-Reu`])).toBe(1)
+  })
+
+  it('confirmation d un autre utilisateur : refus', async () => {
+    const args = { code: `${M}-Loc-Aut`, type: 'particulier', first_name: 'Lea', last_name: 'Autre' }
+    const p = await appeler(aA, 'creer_locataire', args)
+    const r = await appeler(aA2, 'creer_locataire', { ...args, confirmation: (p.contenu as any).confirmation })
+    expect(r.erreur).toMatch(/confirmation/i)
+    expect(await nb(`SELECT count(*) n FROM locataires WHERE code = $1`, [`${M}-Loc-Aut`])).toBe(0)
+  })
+
+  it('confirmation d un autre outil ou expiree : refus', async () => {
+    // Memes arguments, autre outil : le jeton de modifier_bail ne vaut pas pour completer_bail.
+    const argsBail = { bail_id: id.bailA, taxe_fonciere_annuelle: 900 }
+    const pb = await appeler(aA, 'modifier_bail', argsBail)
+    const autre = await appeler(aA, 'completer_bail', { ...argsBail, confirmation: (pb.contenu as any).confirmation })
+    expect(autre.erreur).toMatch(/confirmation/i)
+    expect(await nb(`SELECT count(*) n FROM baux WHERE id = $1 AND taxe_fonciere_annuelle IS NULL`, [id.bailA])).toBe(1)
+
+    const args = { lot_id: id.lotVide, type: 'commerce' }
+    const p = await appeler(aA, 'completer_lot', args)
+    const jeton = (p.contenu as any).confirmation
+    await rawPool.query(`UPDATE mcp_confirmations SET expire_le = now() - interval '1 second' WHERE user_id = $1 AND outil = 'completer_lot'`, [aA.userId])
+    const r = await appeler(aA, 'completer_lot', { ...args, confirmation: jeton })
+    expect(r.erreur).toMatch(/confirmation/i)
+    expect(await nb(`SELECT count(*) n FROM lots WHERE id = $1 AND type IS NOT NULL`, [id.lotVide])).toBe(0)
+  })
+
+  it('confirmation inventee : refus', async () => {
+    const r = await appeler(aA, 'completer_lot', { lot_id: id.lotVide, type: 'commerce', confirmation: 'x'.repeat(43) })
+    expect(r.erreur).toMatch(/confirmation/i)
+  })
+})
+
+describe.sequential('creer', () => {
+  it('creer_bail chevauchant un bail actif : refus', async () => {
+    const avant = await nb(`SELECT count(*) n FROM mcp_confirmations WHERE user_id = $1`, [aA.userId])
+    const r = await appeler(aA, 'creer_bail', bailNeuf('Chev', { lot_id: id.lotOccupe, start_date: '2026-06-01' }))
+    expect(r.erreur).toMatch(/bail actif/)
+    // Aucune confirmation n'est delivree pour une ecriture refusee.
+    expect(await nb(`SELECT count(*) n FROM mcp_confirmations WHERE user_id = $1`, [aA.userId])).toBe(avant)
+  })
+
+  it('creer_bail sur un lot d un autre client : introuvable', async () => {
+    const r = await appeler(aA, 'creer_bail', bailNeuf('B', { lot_id: id.lotB }))
+    expect(r.erreur).toMatch(/[Ii]ntrouvable/)
+  })
+
+  it('creer_immeuble puis creer_lot, traces', async () => {
+    const im = await confirmer(aA, 'creer_immeuble', { sci_id: id.sciA, code: `${M}-Imm2`, name: 'Immeuble deux', address: '2 rue du Test', city: 'Paris' })
+    expect(im.ecrit.erreur).toBeUndefined()
+    const immId = (im.ecrit.contenu as any).immeuble.id
+    expect(await nb(`SELECT count(*) n FROM sci_immeuble WHERE immeuble_id = $1 AND sci_id = $2`, [immId, id.sciA])).toBe(1)
+    const lot = await confirmer(aA, 'creer_lot', { immeuble_id: immId, code: 'N1', name: 'Neuf', surface: 30, type: 'bureau' })
+    expect(lot.ecrit.erreur).toBeUndefined()
+    const lotId = (lot.ecrit.contenu as any).lot.id
+    expect(await nb(`SELECT count(*) n FROM audit_logs WHERE action = 'mcp:creer_immeuble' AND entity_id = $1 AND details->>'via' = 'claude'`, [immId])).toBe(1)
+    expect(await nb(`SELECT count(*) n FROM audit_logs WHERE action = 'mcp:creer_lot' AND entity_id = $1 AND details->>'via' = 'claude'`, [lotId])).toBe(1)
+  })
+
+  it('creer_locataire : homonyme signale dans l apercu', async () => {
+    const r = await appeler(aA, 'creer_locataire', { code: `${M}-Loc-Hom`, type: 'particulier', first_name: 'jean', last_name: 'DUPONT' })
+    expect(r.erreur).toBeUndefined()
+    expect((r.contenu as any).avertissement).toMatch(/homonyme/i)
+  })
+})
+
+describe.sequential('completer', () => {
+  it('completer_bail refuse un champ deja rempli', async () => {
+    const r = await appeler(aA, 'completer_bail', { bail_id: id.bailA, budget_charges_annuel: 1500 })
+    expect(r.erreur).toMatch(/déjà rempli, utilisez modifier_bail/)
+    expect(r.erreur).toContain('budget_charges_annuel')
+  })
+
+  it('completer_bail remplit un champ vide sans toucher la reprise', async () => {
+    const { ecrit } = await confirmer(aA, 'completer_bail', { bail_id: id.bailA, last_indexation_date: '2025-01-15', taxe_fonciere_annuelle: 900 })
+    expect(ecrit.erreur).toBeUndefined()
+    const b = (await enSuperadmin((c) => c.query(
+      `SELECT to_char(last_indexation_date, 'YYYY-MM-DD') d, taxe_fonciere_annuelle::float t, loyer_reprise::float lr,
+              to_char(solde_reprise_date, 'YYYY-MM-DD') srd, solde_reprise::float sr, budget_charges_annuel::float bc, status
+         FROM baux WHERE id = $1`, [id.bailA]))).rows[0]
+    expect(b).toEqual({ d: '2025-01-15', t: 900, lr: 950, srd: '2025-12-31', sr: 300, bc: 1200, status: 'actif' })
+    expect(await nb(`SELECT count(*) n FROM audit_logs WHERE action = 'mcp:completer_bail' AND entity_id = $1`, [id.bailA])).toBe(1)
+  })
+
+  it('completer_lot : surface a 0 comptee vide, type rempli refuse', async () => {
+    const { ecrit } = await confirmer(aA, 'completer_lot', { lot_id: id.lotVide, surface: 42 })
+    expect(ecrit.erreur).toBeUndefined()
+    expect(await nb(`SELECT count(*) n FROM lots WHERE id = $1 AND surface = 42`, [id.lotVide])).toBe(1)
+    const r = await appeler(aA, 'completer_lot', { lot_id: id.lotOccupe, type: 'commerce' })
+    expect(r.erreur).toMatch(/déjà rempli/)
+  })
+
+  it('completer_locataire remplit l e-mail vide', async () => {
+    const { ecrit } = await confirmer(aA, 'completer_locataire', { locataire_id: id.locA, email: 'dupont@exemple.fr' })
+    expect(ecrit.erreur).toBeUndefined()
+    expect(await nb(`SELECT count(*) n FROM locataires WHERE id = $1 AND email = 'dupont@exemple.fr'`, [id.locA])).toBe(1)
+    const r = await appeler(aA, 'completer_locataire', { locataire_id: id.locA, email: 'autre@exemple.fr' })
+    expect(r.erreur).toMatch(/déjà rempli/)
+  })
+})
+
+describe.sequential('modifier_bail', () => {
+  it('modifier_bail refuse une end_date passee', async () => {
+    const r = await appeler(aA, 'modifier_bail', { bail_id: id.bailA, end_date: '2020-12-31' })
+    expect(r.erreur).toMatch(/postérieure à aujourd/)
+    const auj = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris' }).format(new Date())
+    const r2 = await appeler(aA, 'modifier_bail', { bail_id: id.bailA, end_date: auj })
+    expect(r2.erreur).toMatch(/postérieure à aujourd/)
+  })
+
+  it('apercu avant/apres puis ecriture, reprise et statut intacts', async () => {
+    const { apercu, ecrit } = await confirmer(aA, 'modifier_bail', { bail_id: id.bailA, loyer_ht: 1100, end_date: '2035-12-31' })
+    expect((apercu.contenu as any).apercu).toEqual({
+      bail: `${M}-Bail-A`,
+      changements: [
+        { champ: 'loyer_ht', avant: 1000, apres: 1100 },
+        { champ: 'end_date', avant: null, apres: '2035-12-31' },
+      ],
+    })
+    expect(ecrit.erreur).toBeUndefined()
+    const b = (await enSuperadmin((c) => c.query(
+      `SELECT loyer_ht::float l, to_char(end_date, 'YYYY-MM-DD') e, loyer_reprise::float lr,
+              to_char(solde_reprise_date, 'YYYY-MM-DD') srd, status FROM baux WHERE id = $1`, [id.bailA]))).rows[0]
+    expect(b).toEqual({ l: 1100, e: '2035-12-31', lr: 950, srd: '2025-12-31', status: 'actif' })
+    const log = await rawPool.query(`SELECT details FROM audit_logs WHERE action = 'mcp:modifier_bail' AND entity_id = $1`, [id.bailA])
+    expect(log.rows).toHaveLength(1)
+    expect(log.rows[0].details).toEqual({ via: 'claude', superadmin: false })
+  })
+
+  it('sans changement : refus', async () => {
+    const r = await appeler(aA, 'modifier_bail', { bail_id: id.bailA, loyer_ht: 1100 })
+    expect(r.erreur).toMatch(/[Aa]ucun changement/)
+  })
+
+  it('bail d un autre client : introuvable', async () => {
+    const bB = await enSuperadmin(async (c) => {
+      const loc = await c.query<{ id: number }>(
+        `INSERT INTO locataires (code, type, company_name, tenant_id) VALUES ($1, 'entreprise', 'B SA', $2) RETURNING id`, [`${M}-LocB`, t.B])
+      return (await c.query<{ id: number }>(
+        `INSERT INTO baux (code, lot_id, locataire_id, start_date, loyer_ht, status) VALUES ($1, $2, $3, '2020-01-01', 500, 'actif') RETURNING id`,
+        [`${M}-Bail-B`, id.lotB, loc.rows[0].id])).rows[0].id
+    })
+    const r = await appeler(aA, 'modifier_bail', { bail_id: bB, loyer_ht: 1 })
+    expect(r.erreur).toMatch(/[Ii]ntrouvable/)
+  })
+})

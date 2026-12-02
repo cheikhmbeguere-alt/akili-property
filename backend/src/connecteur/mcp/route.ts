@@ -6,6 +6,7 @@ import { resoudreAppelant, type Appelant } from './contexte';
 import { erreur, traiterMessage } from './protocole';
 import { outil } from './outils';
 import { enregistrerOutilsLecture } from './outils-lecture';
+import { enregistrerOutilsEcriture } from './outils-ecriture';
 
 // POST /api/mcp : serveur MCP (JSON-RPC 2.0) du connecteur Claude.
 // ⚠️ Monte dans src/index.ts AVANT `cors` et AVANT le limiteur global par IP
@@ -14,6 +15,7 @@ import { enregistrerOutilsLecture } from './outils-lecture';
 const router = Router();
 
 enregistrerOutilsLecture();
+enregistrerOutilsEcriture();
 
 export const LIMITE_APPELS_MINUTE = 60;
 export const LIMITE_ECRITURES_MINUTE = 20;
