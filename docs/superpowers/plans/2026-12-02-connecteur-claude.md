@@ -13,7 +13,7 @@
 ## Global Constraints
 
 - Adresse MCP : `https://akiliproperty.fr/api/mcp` ; ressource OAuth (`resource`, RFC 8707) = cette adresse exacte (`process.env.MCP_RESOURCE`, défaut `${PUBLIC_URL}/api/mcp`, `PUBLIC_URL` défaut `https://akiliproperty.fr`).
-- Adresses de retour en liste blanche : `https://claude.ai/api/mcp/auth_callback` (+ `OAUTH_RETOURS_DEV` séparées par virgules, en dev seulement).
+- Adresses de retour en liste blanche : `https://claude.ai/api/mcp/auth_callback` et `https://claude.com/api/mcp/auth_callback` (+ `OAUTH_RETOURS_DEV` séparées par virgules, en dev seulement).
 - PKCE `S256` obligatoire. Code 60 s, usage unique. Accès 1 h. Renouvellement 30 j, usage unique, réutilisation = famille révoquée.
 - Jetons opaques (32 octets aléatoires, base64url) ; seule l'empreinte SHA-256 est stockée.
 - Débit : 60 appels / min / jeton, dont 20 écritures ; au-delà HTTP 429.

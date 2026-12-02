@@ -52,7 +52,7 @@ akiliproperty est serveur de ressources et serveur d'autorisation.
 |---|---|
 | `/.well-known/oauth-protected-resource` | RFC 9728 |
 | `/.well-known/oauth-authorization-server` | RFC 8414, annonce `authorization_response_iss_parameter_supported` (RFC 9207, pour ChatGPT plus tard) |
-| `/oauth/register` | Inscription automatique (RFC 7591), adresses de retour en **liste blanche** : `https://claude.ai/api/mcp/auth_callback` |
+| `/oauth/register` | Inscription automatique (RFC 7591), adresses de retour en **liste blanche** : `https://claude.ai/api/mcp/auth_callback` et `https://claude.com/api/mcp/auth_callback` |
 | `/oauth/authorize` | PKCE S256 obligatoire, `resource` = notre `/api/mcp` (RFC 8707) |
 | `/oauth/token` | `authorization_code`, `refresh_token` |
 | `/oauth/revoke` | RFC 7009 |
