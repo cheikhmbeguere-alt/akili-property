@@ -55,7 +55,7 @@ export default function ApplicationsConnectees() {
               {data.map(c => (
                 <tr key={c.famille} className="table-row-hover">
                   <td className="font-medium text-neutral-900">{c.client}</td>
-                  <td>{c.tenant ?? '—'}</td>
+                  <td>{c.tenant ?? 'Non précisé'}</td>
                   <td className="tabular-nums">{fmtDate(c.cree_le)}</td>
                   <td className="tabular-nums">{c.dernier_usage ? fmtDate(c.dernier_usage) : 'Jamais'}</td>
                   <td><button onClick={() => couper(c)} className="btn-danger font-sans">Couper</button></td>

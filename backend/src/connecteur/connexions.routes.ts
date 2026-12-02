@@ -39,7 +39,7 @@ async function connexionsActives(filtre: { userId?: number; tenantId?: number })
         AND NOT EXISTS (SELECT 1 FROM oauth_jetons x WHERE x.famille = r.famille AND x.revoque_le IS NOT NULL)
         AND ($1::int IS NULL OR r.user_id = $1)
         AND ($2::int IS NULL OR r.tenant_id = $2)
-      ORDER BY cree_le DESC`,
+      ORDER BY cree_le DESC, r.famille`,
     [filtre.userId ?? null, filtre.tenantId ?? null],
   );
   return rows;

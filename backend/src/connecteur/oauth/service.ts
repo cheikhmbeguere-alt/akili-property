@@ -126,6 +126,8 @@ export async function revoquerFamille(famille: string): Promise<void> {
 /** Coupe toutes les connexions d'un client (interrupteur passe a `eteint`). */
 export async function revoquerTenant(tenantId: number): Promise<void> {
   await rawPool.query('UPDATE oauth_jetons SET revoque_le = now() WHERE tenant_id = $1 AND revoque_le IS NULL', [tenantId]);
+  // Un code emis juste avant ne doit pas pouvoir etre echange apres.
+  await rawPool.query('UPDATE oauth_codes SET utilise_le = now() WHERE tenant_id = $1 AND utilise_le IS NULL', [tenantId]);
 }
 
 const refusCode = () => new ErreurOAuth('invalid_grant', 'Code invalide, expiré ou déjà utilisé.');
