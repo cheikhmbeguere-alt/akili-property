@@ -9,7 +9,7 @@ import { useLogoClient } from '../hooks/useLogoClient'
 import toast from 'react-hot-toast'
 import {
   LayoutDashboard, Building2, CreditCard, Lock, Scale, AlertTriangle, TrendingUp, Bell,
-  FileText, Receipt, Download, Users, Landmark, History, KeyRound, LogOut, MoreHorizontal, Menu,
+  FileText, Receipt, Download, Users, Landmark, History, KeyRound, LogOut, MoreHorizontal, Menu, Plug,
   type LucideIcon,
 } from 'lucide-react'
 
@@ -293,6 +293,10 @@ export default function Layout({ children }: { children: React.ReactNode }) {
               className="w-full flex items-center gap-2 text-left px-4 py-2.5 text-xs font-medium text-neutral-700 hover:bg-neutral-100 transition-colors">
               <KeyRound size={14} strokeWidth={1.5} aria-hidden /> Changer le mot de passe
             </button>
+            <Link to="/applications-connectees" onClick={() => { setUserMenuOpen(false); setSidebarOpen(false) }}
+              className="w-full flex items-center gap-2 text-left px-4 py-2.5 text-xs font-medium text-neutral-700 hover:bg-neutral-100 transition-colors no-underline">
+              <Plug size={14} strokeWidth={1.5} aria-hidden /> Applications connectées
+            </Link>
             <div className="border-t border-neutral-200" />
             <button onClick={() => { setUserMenuOpen(false); logout() }}
               className="w-full flex items-center gap-2 text-left px-4 py-2.5 text-xs font-medium hover:bg-neutral-100 transition-colors"

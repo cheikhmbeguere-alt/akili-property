@@ -119,8 +119,13 @@ async function familleCoupee(famille: string): Promise<boolean> {
   return rows.length > 0;
 }
 
-async function revoquerFamille(famille: string): Promise<void> {
+export async function revoquerFamille(famille: string): Promise<void> {
   await rawPool.query('UPDATE oauth_jetons SET revoque_le = now() WHERE famille = $1 AND revoque_le IS NULL', [famille]);
+}
+
+/** Coupe toutes les connexions d'un client (interrupteur passe a `eteint`). */
+export async function revoquerTenant(tenantId: number): Promise<void> {
+  await rawPool.query('UPDATE oauth_jetons SET revoque_le = now() WHERE tenant_id = $1 AND revoque_le IS NULL', [tenantId]);
 }
 
 const refusCode = () => new ErreurOAuth('invalid_grant', 'Code invalide, expiré ou déjà utilisé.');

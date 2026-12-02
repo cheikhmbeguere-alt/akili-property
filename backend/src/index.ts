@@ -40,6 +40,7 @@ import pilotClientsRoutes from './routes/pilot-clients.routes';
 import consoleRoutes from './console/routes';
 import connecteurOAuthRoutes from './connecteur/oauth/routes';
 import connecteurMcpRoutes from './connecteur/mcp/route';
+import connecteurConnexionsRoutes from './connecteur/connexions.routes';
 
 // Configuration
 dotenv.config();
@@ -139,6 +140,7 @@ app.use('/api/pennylane',  pennylaneRoutes);
 app.use('/api/alertes',        alertesRoutes);
 app.use('/api/depot-garantie', depotGarantieRoutes);
 app.use('/api/tenants',        tenantsRoutes);
+app.use('/api/connecteur',     connecteurConnexionsRoutes);
 app.use('/api/charges-reelles',  chargesReellesRoutes);
 app.use('/api/notifications',    notificationsRoutes);
 app.use('/api/portail',          portailRoutes);

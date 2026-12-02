@@ -182,6 +182,9 @@ export default function AuditLog() {
                       <span className={actionInfo.cls}>
                         {actionInfo.label}
                       </span>
+                      {(log.details as any)?.via === 'claude' && (
+                        <span className="badge-info ml-1">via Claude</span>
+                      )}
                     </td>
                     {/* Objet */}
                     <td className="px-4 py-3 text-xs" style={{ color: '#2B2B2B' }}>

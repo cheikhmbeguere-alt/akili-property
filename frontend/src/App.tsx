@@ -18,6 +18,7 @@ import RegularisationCharges from './pages/RegularisationCharges'
 import ImportGlobal from './pages/ImportGlobal'
 import Layout from './components/Layout'
 import AuditLog from './pages/AuditLog'
+import ApplicationsConnectees from './pages/ApplicationsConnectees'
 import Autoriser from './pages/Autoriser'
 
 function App() {
@@ -63,6 +64,7 @@ function App() {
           <Route path="/import-global" element={<ImportGlobal />} />
           <Route path="/admin/utilisateurs" element={<AdminUsers />} />
           <Route path="/admin/cabinets" element={<AdminTenants />} />
+          <Route path="/applications-connectees" element={<ApplicationsConnectees />} />
           <Route path="/admin/audit" element={<AuditLog />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>

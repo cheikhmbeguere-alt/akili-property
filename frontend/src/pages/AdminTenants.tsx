@@ -2,11 +2,12 @@ import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
 import toast from 'react-hot-toast'
-import { tenantsAPI, adminAPI, clientLogosAPI } from '../services/api'
+import { tenantsAPI, adminAPI, clientLogosAPI, connecteurAPI } from '../services/api'
 import { useLogoClient } from '../hooks/useLogoClient'
 import { useRole } from '../hooks/useRole'
 import PennylaneClients from '../components/PennylaneClients'
 import ClientsPilot from '../components/ClientsPilot'
+import ConnecteurClaude from '../components/ConnecteurClaude'
 import { Landmark, Users, Building2, Lock, Plus, Download } from 'lucide-react'
 import { PageHeader, KpiTile, EmptyState, Spinner, fmtNombre } from '../components/ui'
 
@@ -21,6 +22,7 @@ interface Tenant {
   created_at: string
   logo_present?: boolean
   logo_maj?: string | null
+  connecteur_claude?: 'eteint' | 'cabinet' | 'client'
 }
 
 // Vignette du logo du client, ou son initiale s'il n'en a pas
@@ -29,6 +31,25 @@ function LogoClient({ tenant }: { tenant: Tenant }) {
   return url
     ? <img src={url} alt={`Logo ${tenant.name}`} className="h-8 w-8 shrink-0 rounded-sm object-contain" />
     : <div className="w-8 h-8 rounded-full flex items-center justify-center text-white text-xs font-semibold flex-shrink-0 bg-black font-heading">{tenant.name.charAt(0).toUpperCase()}</div>
+}
+
+// Interrupteur du connecteur Claude : éteint, cabinet seul, ou le client aussi.
+// Éteindre coupe toutes les connexions déjà établies.
+function ChoixConnecteur({ tenant, onDone }: { tenant: Tenant; onDone: () => void }) {
+  const change = async (e: React.ChangeEvent<HTMLSelectElement>) => {
+    const mode = e.target.value as 'eteint' | 'cabinet' | 'client'
+    if (mode === 'eteint' && !window.confirm(`Éteindre le connecteur Claude pour ${tenant.name} ? Toutes les connexions existantes seront coupées.`)) return
+    try { await connecteurAPI.setMode(tenant.id, mode); toast.success('Connecteur Claude mis à jour'); onDone() }
+    catch (err: any) { toast.error(err?.response?.data?.error || 'Modification refusée') }
+  }
+  return (
+    <select value={tenant.connecteur_claude ?? 'eteint'} onChange={change} aria-label={`Connecteur Claude pour ${tenant.name}`}
+      className="border border-neutral-300 rounded-sm px-2 py-1 text-sm font-sans bg-white">
+      <option value="eteint">Éteint</option>
+      <option value="cabinet">Cabinet seul</option>
+      <option value="client">Cabinet et client</option>
+    </select>
+  )
 }
 
 // Téléverser (PNG, JPEG, WebP ; 1 Mo au plus) ou retirer le logo d'un client
@@ -232,7 +253,7 @@ export default function AdminTenants() {
             <table className="table-akili">
               <thead>
                 <tr>
-                  {['Client', 'Identifiant', 'Utilisateurs', 'Sociétés', 'Statut', 'Actions'].map(h => (
+                  {['Client', 'Identifiant', 'Utilisateurs', 'Sociétés', 'Statut', 'Connecteur Claude', 'Actions'].map(h => (
                     <th key={h} className={h === 'Utilisateurs' || h === 'Sociétés' ? 'num' : ''}>{h}</th>
                   ))}
                 </tr>
@@ -260,6 +281,12 @@ export default function AdminTenants() {
                       {fmtNombre(t.nb_sci)} société{Number(t.nb_sci) !== 1 ? 's' : ''}
                     </td>
                     <td><StatusBadge active={t.is_active} /></td>
+                    <td>
+                      <div className="flex flex-col items-start gap-1">
+                        <ChoixConnecteur tenant={t} onDone={() => queryClient.invalidateQueries()} />
+                        <ConnecteurClaude tenantId={t.id} />
+                      </div>
+                    </td>
                     <td>
                       <div className="flex items-center gap-3">
                         <button onClick={() => openEdit(t)} className="link-gold text-sm font-sans">Modifier</button>

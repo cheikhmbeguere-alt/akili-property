@@ -219,6 +219,15 @@ export const tenantsAPI = {
   update:    (id: number, data: any)   => api.put(`/tenants/${id}`, data),
 }
 
+// Connecteur Claude : interrupteur par client (superadmin) et applications connectées
+export const connecteurAPI = {
+  setMode:          (tenantId: number, mode: 'eteint' | 'cabinet' | 'client') => api.put(`/connecteur/tenants/${tenantId}`, { mode }),
+  connexionsClient: (tenantId: number) => api.get(`/connecteur/tenants/${tenantId}/connexions`),
+  couperClient:     (tenantId: number) => api.delete(`/connecteur/tenants/${tenantId}/connexions`),
+  mesConnexions:    ()                 => api.get('/connecteur/mes-connexions'),
+  couper:           (famille: string)  => api.delete(`/connecteur/mes-connexions/${famille}`),
+}
+
 export const depotGarantieAPI = {
   getAll:            ()               => api.get('/depot-garantie'),
   getCalculSortie:   (bailId: number) => api.get(`/depot-garantie/baux/${bailId}/calcul-sortie`),
