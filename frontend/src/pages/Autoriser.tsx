@@ -17,7 +17,11 @@ const PARAMETRES = ['response_type', 'client_id', 'redirect_uri', 'code_challeng
 // Les routes OAuth sont a la racine du serveur, a cote de /api.
 const RACINE = (import.meta.env.VITE_API_URL ?? '/api').replace(/\/api\/?$/, '')
 
-type Contexte = { client: string; utilisateur: string; clients: { id: number; nom: string }[] }
+type Contexte = { client: string; utilisateur: string; tousClients?: boolean; clients: { id: number; nom: string }[] }
+
+/** Valeur envoyee au serveur pour l'option « Tous les clients » (superadmin seulement, spec § 14). */
+const TOUS = 'tous' as const
+type Choix = number | typeof TOUS
 
 const POURRA = [
   'Lire vos SCI, immeubles, lots, locataires et baux, l’état locatif, les impayés, les encaissements et les indexations à venir.',
@@ -49,7 +53,7 @@ export default function Autoriser() {
   }, [location.search])
 
   const [contexte, setContexte] = useState<Contexte | null>(null)
-  const [tenantId, setTenantId] = useState<number | null>(null)
+  const [tenantId, setTenantId] = useState<Choix | null>(null)
   const [erreur, setErreur] = useState<string | null>(null)
   const [envoi, setEnvoi] = useState<'autoriser' | 'refuser' | null>(null)
 
@@ -80,7 +84,9 @@ export default function Autoriser() {
         const corps = await r.json().catch(() => ({}))
         if (!r.ok) return setErreur(corps.error || 'La demande de Claude n’a pas pu être lue.')
         setContexte(corps)
-        if (corps.clients?.length === 1) setTenantId(corps.clients[0].id)
+        // Superadmin : « Tous les clients » choisi d'office ; sinon le client unique.
+        if (corps.tousClients) setTenantId(TOUS)
+        else if (corps.clients?.length === 1) setTenantId(corps.clients[0].id)
       })
       .catch(() => !annule && setErreur('Le serveur ne répond pas. Réessayez dans un instant.'))
     return () => { annule = true }
@@ -114,7 +120,9 @@ export default function Autoriser() {
   if (!user) return null
 
   const clients = contexte?.clients ?? []
+  const tous = contexte?.tousClients === true
   const choisi = clients.find((c) => c.id === tenantId)
+  const options = clients.length + (tous ? 1 : 0)
 
   return (
     <div className="min-h-screen flex flex-col items-center justify-center p-6" style={{ background: 'var(--akili-ivory)' }}>
@@ -129,6 +137,7 @@ export default function Autoriser() {
           <h1 className="text-xl font-semibold leading-snug" style={{ color: 'var(--neutral-900)' }}>
             Claude demande l’accès à votre compte akiliproperty
             {choisi ? <> chez <span style={{ color: 'var(--gold-700)' }}>{choisi.nom}</span></> : null}
+            {tenantId === TOUS ? <> pour <span style={{ color: 'var(--gold-700)' }}>tous les clients</span></> : null}
           </h1>
           {contexte && (
             <p className="text-sm mt-2" style={{ color: 'var(--neutral-500)' }}>
@@ -148,13 +157,13 @@ export default function Autoriser() {
             </p>
           )}
 
-          {contexte && clients.length === 0 && (
+          {contexte && options === 0 && (
             <p className="text-sm mt-6" style={{ color: 'var(--neutral-700)' }}>
               Le connecteur Claude n’est pas ouvert pour votre compte. Demandez à votre administrateur de l’activer, puis relancez la connexion depuis Claude.
             </p>
           )}
 
-          {contexte && clients.length > 0 && (
+          {contexte && options > 0 && (
             <>
               <div className="mt-6">
                 <label htmlFor="client" className="block text-sm font-medium mb-1.5" style={{ color: 'var(--neutral-700)' }}>
@@ -164,13 +173,21 @@ export default function Autoriser() {
                   id="client"
                   className="input-field"
                   value={tenantId ?? ''}
-                  onChange={(e) => setTenantId(e.target.value ? Number(e.target.value) : null)}
-                  disabled={clients.length === 1}
+                  onChange={(e) => {
+                    const v = e.target.value
+                    setTenantId(v === TOUS ? TOUS : v ? Number(v) : null)
+                  }}
+                  disabled={options === 1}
                 >
-                  {clients.length > 1 && <option value="">Choisir le client</option>}
+                  {options > 1 && !tous && <option value="">Choisir le client</option>}
+                  {tous && <option value={TOUS}>Tous les clients</option>}
                   {clients.map((c) => <option key={c.id} value={c.id}>{c.nom}</option>)}
                 </select>
-                {clients.length > 1 && (
+                {tenantId === TOUS ? (
+                  <p className="text-xs mt-1.5" style={{ color: 'var(--neutral-500)' }}>
+                    Claude verra tout ce que vous voyez à l’écran, sur tous les clients. Chaque modification nommera le client concerné.
+                  </p>
+                ) : options > 1 && (
                   <p className="text-xs mt-1.5" style={{ color: 'var(--neutral-500)' }}>
                     Claude ne travaillera que sur ce client. Pour un autre client, reconnectez Claude.
                   </p>
@@ -210,7 +227,7 @@ export default function Autoriser() {
               <button type="button" className="btn-secondary flex-1 py-2.5" disabled={envoi !== null || !demande.client_id} onClick={() => decider(false)}>
                 {envoi === 'refuser' ? <Loader2 size={16} className="animate-spin" /> : null} Refuser
               </button>
-              {clients.length > 0 && (
+              {options > 0 && (
                 <button type="button" className="btn-primary flex-1 py-2.5" disabled={envoi !== null || tenantId === null} onClick={() => decider(true)}>
                   {envoi === 'autoriser' ? <Loader2 size={16} className="animate-spin" /> : null} Autoriser
                 </button>

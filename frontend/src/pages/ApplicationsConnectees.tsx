@@ -8,6 +8,8 @@ interface Connexion {
   famille: string
   client: string | null
   tenant: string | null
+  /** Connexion « Tous les clients » d'un superadmin (tenant NULL, spec § 14). */
+  tous_clients?: boolean
   cree_le: string
   dernier_usage: string | null
 }
@@ -55,7 +57,7 @@ export default function ApplicationsConnectees() {
               {data.map(c => (
                 <tr key={c.famille} className="table-row-hover">
                   <td className="font-medium text-neutral-900">{c.client || 'Claude'}</td>
-                  <td>{c.tenant ?? 'Non précisé'}</td>
+                  <td>{c.tous_clients ? 'Tous les clients' : (c.tenant ?? 'Non précisé')}</td>
                   <td className="tabular-nums">{fmtDate(c.cree_le)}</td>
                   <td className="tabular-nums">{c.dernier_usage ? fmtDate(c.dernier_usage) : 'Jamais'}</td>
                   <td><button onClick={() => couper(c)} className="btn-danger font-sans">Couper</button></td>
