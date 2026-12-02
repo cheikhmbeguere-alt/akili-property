@@ -1,0 +1,110 @@
+import express, { NextFunction, Request, Response, Router } from 'express';
+import rateLimit from 'express-rate-limit';
+import { empreinte } from '../oauth/crypto';
+import { EMETTEUR } from '../oauth/config';
+import { resoudreAppelant, type Appelant } from './contexte';
+import { erreur, traiterMessage } from './protocole';
+import { outil } from './outils';
+
+// POST /api/mcp : serveur MCP (JSON-RPC 2.0) du connecteur Claude.
+// ⚠️ Monte dans src/index.ts AVANT `cors` et AVANT le limiteur global par IP
+// (tout le trafic de Claude arrive des memes adresses d'Anthropic).
+
+const router = Router();
+
+export const LIMITE_APPELS_MINUTE = 60;
+export const LIMITE_ECRITURES_MINUTE = 20;
+
+type Requete = Request & { appelant?: Appelant; cleJeton?: string };
+
+const refuser401 = (res: Response) =>
+  res
+    .status(401)
+    .set('WWW-Authenticate', `Bearer resource_metadata="${EMETTEUR}/.well-known/oauth-protected-resource/api/mcp"`)
+    .json({ error: 'Authentification requise.' });
+
+const trop = (_req: Request, res: Response) =>
+  res.status(429).json(erreur(null, -32000, 'Trop de demandes en une minute. Réessayez dans un instant.'));
+
+const limiteAppels = rateLimit({
+  windowMs: 60_000,
+  limit: LIMITE_APPELS_MINUTE,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (req) => (req as Requete).cleJeton!,
+  handler: trop,
+  validate: false,
+});
+
+/** Un message `tools/call` d'un outil qui ecrit (ou d'un outil inconnu : on compte par prudence). */
+function estEcriture(req: Request): boolean {
+  const m = req.body;
+  if (!m || typeof m !== 'object' || m.method !== 'tools/call') return false;
+  const o = outil(m.params?.name);
+  return !!o && !o.lecture;
+}
+
+const limiteEcritures = rateLimit({
+  windowMs: 60_000,
+  limit: LIMITE_ECRITURES_MINUTE,
+  standardHeaders: false,
+  legacyHeaders: false,
+  keyGenerator: (req) => (req as Requete).cleJeton!,
+  skip: (req) => !estEcriture(req),
+  handler: (_req, res) =>
+    res.status(429).json(erreur(null, -32000, 'Trop d\'écritures en une minute. Réessayez dans un instant.')),
+  validate: false,
+});
+
+// GET/DELETE : pas de flux serveur ni de session.
+router.all('/', (req, res, next) => {
+  if (req.method === 'POST') return next();
+  res.status(405).set('Allow', 'POST').json({ error: 'Méthode non autorisée.' });
+});
+
+router.post(
+  '/',
+  // 1. Jeton present ; la cle de debit est l'empreinte du jeton.
+  (req: Request, res: Response, next: NextFunction) => {
+    const m = /^Bearer\s+(\S+)\s*$/i.exec(req.headers.authorization ?? '');
+    if (!m) return refuser401(res);
+    (req as Requete).cleJeton = empreinte(m[1]);
+    (req as any).jetonBrut = m[1];
+    next();
+  },
+  // 2. Debit global (60/min), avant tout acces a la base.
+  limiteAppels,
+  // 3. Jeton valide, compte actif, interrupteur du client.
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const a = await resoudreAppelant((req as any).jetonBrut);
+      if (!a) return refuser401(res);
+      (req as Requete).appelant = a;
+      next();
+    } catch (e) {
+      next(e);
+    }
+  },
+  express.json({ limit: '1mb' }),
+  limiteEcritures,
+  async (req: Request, res: Response) => {
+    const a = (req as Requete).appelant!;
+    const corps = req.body;
+    if (!corps || typeof corps !== 'object' || Array.isArray(corps)) {
+      return res.status(400).json(erreur(null, -32600, 'Requête invalide.'));
+    }
+    const r = await traiterMessage(corps, a);
+    if (r === null) return res.status(202).end();
+    res.json(r);
+  },
+);
+
+// Corps illisible : erreur JSON-RPC ; le reste : 500 sans detail.
+router.use((err: any, _req: Request, res: Response, _next: NextFunction) => {
+  if (err?.type === 'entity.parse.failed') return res.status(400).json(erreur(null, -32700, 'JSON invalide.'));
+  if (err?.type === 'entity.too.large') return res.status(413).json(erreur(null, -32600, 'Requête trop volumineuse.'));
+  console.error('[mcp]', err);
+  res.status(500).json(erreur(null, -32603, 'Erreur interne.'));
+});
+
+export default router;

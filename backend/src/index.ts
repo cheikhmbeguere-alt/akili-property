@@ -39,6 +39,7 @@ import logosClientsRoutes from './routes/logos-clients.routes';
 import pilotClientsRoutes from './routes/pilot-clients.routes';
 import consoleRoutes from './console/routes';
 import connecteurOAuthRoutes from './connecteur/oauth/routes';
+import connecteurMcpRoutes from './connecteur/mcp/route';
 
 // Configuration
 dotenv.config();
@@ -76,6 +77,10 @@ app.use('/api/console/v1', consoleRoutes);
 // CORS pour la même raison (les serveurs de Claude et certains clients MCP
 // envoient une origine hors liste) ; lecteurs de corps posés route par route.
 app.use(connecteurOAuthRoutes);
+
+// Connecteur Claude : serveur MCP. Monté AVANT le CORS et AVANT le limiteur
+// global par IP (tout Claude arrive des mêmes IP) ; son débit est par jeton.
+app.use('/api/mcp', connecteurMcpRoutes);
 
 // CORS
 const allowedOrigins = [
