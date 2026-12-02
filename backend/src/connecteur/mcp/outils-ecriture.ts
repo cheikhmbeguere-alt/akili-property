@@ -7,7 +7,7 @@ import { createLocataire, updateLocataire } from '../../controllers/locataires.c
 import { createBail, updateBail } from '../../controllers/baux.controller';
 import { appelerControleur, type Appelant } from './contexte';
 import { enregistrer, type Outil, type ResultatOutil } from './outils';
-import { NOM_LOCATAIRE, resultatControleur, ymd } from './outils-lecture';
+import { LIBELLE_LOT, NOM_LOCATAIRE, resultatControleur, ymd } from './outils-lecture';
 import { consommer, empreinteInstantane, preparer } from './confirmation';
 
 // Outils d'ecriture du connecteur Claude (spec § 2 et § 7) : paniers 1
@@ -179,8 +179,6 @@ const creerImmeuble = outilEcriture<{ sci_id: number; code: string; [k: string]:
     );
   },
 });
-
-const LIBELLE_LOT = `(IM.name || ' / ' || l.code || COALESCE(' ' || l.name, ''))`;
 
 const creerLot = outilEcriture<{ immeuble_id: number; code: string; [k: string]: unknown }>({
   nom: 'creer_lot',
@@ -495,6 +493,9 @@ type Bail = Record<string, any>;
 const instantaneBail = (bail: Bail) =>
   Object.fromEntries([...CORPS_UPDATE_BAIL, ...Object.keys(COMPLEMENTS_BAIL)].map((k) => [k, lisible(k, bail[k])]));
 
+/** Un bail non actif (termine) releve de la fin de bail, panier 3 : ecran seulement. */
+const BAIL_NON_ACTIF = 'Un bail terminé se gère à l\'écran.';
+
 const lireBail = async (id: number): Promise<Bail | null> =>
   (await pool.query(`SELECT * FROM baux WHERE id = $1 FOR UPDATE`, [id])).rows[0] ?? null;
 
@@ -537,6 +538,7 @@ const completerBail = outilEcriture<{ bail_id: number; [k: string]: unknown }, B
     if (!champs.length) return { erreur: 'Indiquez au moins un champ à compléter.' };
     const bail = await lireBail(args.bail_id);
     if (!bail) return { erreur: INTROUVABLE('Bail') };
+    if (bail.status !== 'actif') return { erreur: BAIL_NON_ACTIF };
     for (const [champ] of champs) {
       if (bail[champ] !== null && bail[champ] !== undefined) {
         return { erreur: `Ce champ est déjà rempli, utilisez modifier_bail (${champ}).` };
@@ -557,7 +559,7 @@ const modifierBail = outilEcriture<{ bail_id: number; [k: string]: unknown }, Ba
   nom: 'modifier_bail',
   destructif: true,
   description:
-    'Corrige un bail existant : loyer, charges, TVA, dates, préavis, montant du dépôt, franchise, fréquence de quittancement, date de dernière indexation, budget de charges, taxe foncière. La date de fin doit rester postérieure à aujourd\'hui, et celle d\'un bail déjà échu ne se change pas ici. Le statut, la reprise et la réception du dépôt se changent à l\'écran. Premier appel : aperçu avant/après et jeton de confirmation, rien n\'est enregistré. Second appel avec les mêmes arguments et « confirmation » : enregistrement.',
+    'Corrige un bail existant : loyer, charges, TVA, dates, préavis, montant du dépôt, franchise, fréquence de quittancement, date de dernière indexation, budget de charges, taxe foncière. La date de fin doit rester postérieure à aujourd\'hui, et celle d\'un bail déjà échu ne se change pas ici. Un bail terminé, le statut, la reprise et la réception du dépôt se gèrent à l\'écran. Premier appel : aperçu avant/après et jeton de confirmation, rien n\'est enregistré. Second appel avec les mêmes arguments et « confirmation » : enregistrement.',
   entite: 'bail',
   schema: z
     .object({
@@ -572,6 +574,7 @@ const modifierBail = outilEcriture<{ bail_id: number; [k: string]: unknown }, Ba
     if (!champs.length) return { erreur: 'Indiquez au moins un champ à modifier.' };
     const bail = await lireBail(args.bail_id);
     if (!bail) return { erreur: INTROUVABLE('Bail') };
+    if (bail.status !== 'actif') return { erreur: BAIL_NON_ACTIF };
 
     // Spec § 13.4 : la date de fin reste future. Un bail deja echu ne se
     // rouvre pas ici (fin de bail, panier 3) ; la nouvelle date doit etre future.

@@ -343,3 +343,40 @@ describe.sequential('refus d un controleur', () => {
     expect(resultatControleur({ status: 500, corps: { error: 'Internal server error' } }).erreur).toMatch(/erreur/i)
   })
 })
+
+describe.sequential('fix final', () => {
+  it('un lot sans nom a un libelle non nul (rechercher et elements_manquants)', async () => {
+    const lot = await enSuperadmin(async (c) => {
+      const imm = await c.query<{ immeuble_id: number }>(`SELECT immeuble_id FROM lots WHERE id = $1`, [id.lotA1])
+      return (await c.query<{ id: number }>(
+        `INSERT INTO lots (immeuble_id, code, name, surface, type) VALUES ($1, 'SANSNOM', NULL, 0, NULL) RETURNING id`,
+        [imm.rows[0].immeuble_id])).rows[0].id
+    })
+    try {
+      const r = (await appeler(aA, 'rechercher', { terme: 'SANSNOM', type: 'lot' })).contenu as any
+      expect(r.resultats).toHaveLength(1)
+      expect(r.resultats[0].libelle).toBe(`Immeuble A ${M} / SANSNOM`)
+      const m = (await appeler(aA, 'elements_manquants')).contenu as any
+      const e = m.lots.find((x: any) => x.id === lot)
+      expect(e.libelle).toBe(`Immeuble A ${M} / SANSNOM`)
+    } finally {
+      await enSuperadmin((c) => c.query(`DELETE FROM lots WHERE id = $1`, [lot]))
+    }
+  })
+
+  it('encaissements : 200 au plus, avec un drapeau tronque', async () => {
+    await enSuperadmin((c) => c.query(
+      `INSERT INTO encaissements (bail_id, locataire_id, amount, payment_date, reference)
+       SELECT b.id, b.locataire_id, 1, DATE '2019-01-01' + g, $2 || g FROM baux b, generate_series(1, 201) g WHERE b.id = $1`,
+      [id.bailA, `${M}-Cap-`]))
+    try {
+      const c = (await appeler(aA, 'encaissements', { bail_id: id.bailA })).contenu as any
+      expect(c.encaissements).toHaveLength(200)
+      expect(c.tronque).toBe(true)
+      const p = (await appeler(aA, 'encaissements', { bail_id: id.bailA, du: `${ANNEE}-01-01` })).contenu as any
+      expect(p.tronque).toBe(false)
+    } finally {
+      await enSuperadmin((c) => c.query(`DELETE FROM encaissements WHERE reference LIKE $1`, [`${M}-Cap-%`]))
+    }
+  })
+})

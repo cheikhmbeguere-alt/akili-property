@@ -12,6 +12,7 @@ import { getAllEncaissements } from '../../controllers/encaissements.controller'
 
 const MAX_RECHERCHE = 20;
 const MAX_LISTE = 100;
+const MAX_ENCAISSEMENTS = 200;
 const MAX_JOURS_PERIODE = 366;
 const DATE = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Date attendue au format AAAA-MM-JJ.');
 
@@ -47,6 +48,13 @@ const SCI_DE_IMMEUBLE = `(SELECT s.name FROM sci_immeuble si JOIN sci s ON s.id 
 export const NOM_LOCATAIRE = `CASE WHEN LOC.type = 'entreprise' THEN LOC.company_name
                            ELSE TRIM(COALESCE(LOC.first_name, '') || ' ' || COALESCE(LOC.last_name, '')) END`;
 
+/**
+ * Libelle d'un lot (alias `l` et `IM`) : « Immeuble / code nom ». Le nom du
+ * lot est facultatif : sans COALESCE, un nom NULL rendrait tout le libelle NULL.
+ * Partage avec outils-ecriture.ts.
+ */
+export const LIBELLE_LOT = `(IM.name || ' / ' || l.code || COALESCE(' ' || l.name, ''))`;
+
 type Trouve = { type: string; id: number; libelle: string; sci: string | null };
 
 /** Une requete par type ; chacune rend { id, libelle, sci } et prend `$1` = motif ILIKE, `$2` = limite. */
@@ -57,7 +65,7 @@ const RECHERCHES: Record<string, string> = {
   immeuble: `SELECT IM.id, IM.name AS libelle, ${SCI_DE_IMMEUBLE} AS sci FROM immeubles IM
               WHERE IM.name ILIKE $1 OR IM.code ILIKE $1 OR IM.address ILIKE $1 OR IM.city ILIKE $1
               ORDER BY IM.name, IM.id LIMIT $2`,
-  lot: `SELECT l.id, (IM.name || ' / ' || l.code || ' ' || l.name) AS libelle, ${SCI_DE_IMMEUBLE} AS sci
+  lot: `SELECT l.id, ${LIBELLE_LOT} AS libelle, ${SCI_DE_IMMEUBLE} AS sci
           FROM lots l JOIN immeubles IM ON IM.id = l.immeuble_id
          WHERE l.name ILIKE $1 OR l.code ILIKE $1
          ORDER BY IM.name, l.code, l.id LIMIT $2`,
@@ -125,7 +133,7 @@ const elementsManquants = {
       `($1::int IS NULL OR EXISTS (SELECT 1 FROM sci_immeuble si WHERE si.immeuble_id = ${immeuble} AND si.sci_id = $1::int))`;
 
     const lots = await pool.query(
-      `SELECT l.id, (IM.name || ' / ' || l.code || ' ' || l.name) AS libelle,
+      `SELECT l.id, ${LIBELLE_LOT} AS libelle,
               (l.surface IS NULL OR l.surface = 0) AS sans_surface,
               (l.type IS NULL OR TRIM(l.type) = '') AS sans_type,
               NOT EXISTS (SELECT 1 FROM baux b WHERE b.lot_id = l.id AND b.status = 'actif') AS sans_bail
@@ -279,7 +287,7 @@ const indexationsAVenir = {
 const encaissements = {
   nom: 'encaissements',
   description:
-    'Encaissements (paiements reçus), les plus récents d\'abord. À utiliser pour vérifier ce qu\'un bail a payé ou ce qui a été encaissé sur une période.',
+    'Encaissements (paiements reçus), les plus récents d\'abord, 200 au plus (« tronque » vaut vrai s\'il y en a davantage : resserrer la période ou choisir un bail). À utiliser pour vérifier ce qu\'un bail a payé ou ce qui a été encaissé sur une période.',
   schema: z.object({
     bail_id: z.number().int().optional().describe('Limiter à un bail (voir « rechercher »).'),
     du: DATE.optional().describe('Date de paiement minimale (AAAA-MM-JJ).'),
@@ -301,7 +309,7 @@ const encaissements = {
     const lignes = (r.contenu as any[])
       .map((e) => ({ ...e, payment_date: ymd(e.payment_date) }))
       .filter((e) => (!args.du || e.payment_date >= args.du) && (!args.au || e.payment_date <= args.au));
-    return { contenu: { encaissements: lignes } };
+    return { contenu: { encaissements: lignes.slice(0, MAX_ENCAISSEMENTS), tronque: lignes.length > MAX_ENCAISSEMENTS } };
   },
 };
 

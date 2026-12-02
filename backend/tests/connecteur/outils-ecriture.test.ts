@@ -428,3 +428,31 @@ describe.sequential('fix round 1', () => {
     expect(encore.erreur).toMatch(/Confirmation refusée/)
   })
 })
+
+describe.sequential('fix final', () => {
+  const lotEtBail = async (code: string, status: string, fin: string) => {
+    const lot = await creerLot(id.immA, code, `Lot ${code}`, 25, 'bureau')
+    return enSuperadmin(async (c) => (await c.query<{ id: number }>(
+      `INSERT INTO baux (code, lot_id, locataire_id, start_date, end_date, loyer_ht, status)
+       VALUES ($1, $2, $3, '2024-01-01', $4, 900, $5) RETURNING id`,
+      [`${M}-Bail-${code}`, lot, id.locA, fin, status])).rows[0].id)
+  }
+
+  it('bail termine (fin future) : modifier_bail et completer_bail refuses', async () => {
+    const bail = await lotEtBail('T1', 'terminé', '2035-12-31')
+    const m = await appeler(aA, 'modifier_bail', { bail_id: bail, loyer_ht: 1234 })
+    expect(m.erreur).toBe('Un bail terminé se gère à l\'écran.')
+    const m2 = await appeler(aA, 'modifier_bail', { bail_id: bail, end_date: '2036-12-31' })
+    expect(m2.erreur).toBe('Un bail terminé se gère à l\'écran.')
+    const c = await appeler(aA, 'completer_bail', { bail_id: bail, taxe_fonciere_annuelle: 500 })
+    expect(c.erreur).toBe('Un bail terminé se gère à l\'écran.')
+  })
+
+  it('modifier_bail : fin actuelle future, nouvelle fin plus tardive : acceptee', async () => {
+    const bail = await lotEtBail('T2', 'actif', '2030-12-31')
+    const { apercu, ecrit } = await confirmer(aA, 'modifier_bail', { bail_id: bail, end_date: '2031-12-31' })
+    expect((apercu.contenu as any).apercu.changements).toEqual([{ champ: 'end_date', avant: '2030-12-31', apres: '2031-12-31' }])
+    expect(ecrit.erreur).toBeUndefined()
+    expect(await nb(`SELECT count(*) n FROM baux WHERE id = $1 AND end_date = '2031-12-31'`, [bail])).toBe(1)
+  })
+})
