@@ -9,6 +9,7 @@ import { z } from 'zod'
 vi.mock('../../src/connecteur/mcp/contexte', () => ({
   resoudreAppelant: vi.fn(async (jeton: string) => {
     if (jeton.startsWith('mauvais')) return null
+    if (jeton.startsWith('revoque') && (globalThis as any).__revoque) return null
     const role = jeton.startsWith('viewer') ? 'viewer' : 'editor'
     return { userId: 1, email: 'a@b.fr', role, tenantId: 1, superadminReel: false }
   }),
@@ -34,6 +35,11 @@ const msg = (method: string, params?: unknown, id: number | undefined = 1) => ({
 
 beforeAll(async () => {
   const app = express()
+  // Simule une requete sans IP (en-tete d'essai) : req.ip est un accesseur du prototype.
+  app.use((req, _res, next) => {
+    if (req.headers['x-sans-ip']) Object.defineProperty(req, 'ip', { value: undefined })
+    next()
+  })
   app.use('/api/mcp', mcpRoute)
   await new Promise<void>((ok) => { serveur = app.listen(0, '127.0.0.1', () => ok()) })
   base = `http://127.0.0.1:${(serveur.address() as AddressInfo).port}`
@@ -132,12 +138,33 @@ describe('MCP /api/mcp', () => {
     expect((await rpc(t, msg('tools/call', { name: 'lire_x', arguments: { id: 1 } }))).status).toBe(200)
   })
 
-  it('301 faux jetons depuis une IP : 429, un vrai jeton passe avant le plafond', async () => {
-    const bon = jeton()
+  it('sans IP : 400 (JSON-RPC), pas de seau partage', async () => {
+    const r = await fetch(base + '/api/mcp', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-sans-ip': '1', authorization: `Bearer ${jeton()}` },
+      body: JSON.stringify(msg('ping')),
+    })
+    expect(r.status).toBe(400)
+    expect((await r.json()).error.code).toBe(-32600)
+  })
+
+  it('301 faux jetons depuis une IP : 429 ; un jeton valide recent passe encore, un inconnu non', async () => {
+    const connu = jeton()
+    const revoque = jeton('revoque')
+    expect((await rpc(connu, msg('ping'))).status).toBe(200)
+    expect((await rpc(revoque, msg('ping'))).status).toBe(200)
     for (let i = 0; i < 5; i++) expect((await rpc(`mauvais-${i}`, msg('ping'))).status).toBe(401)
-    expect((await rpc(bon, msg('ping'))).status).toBe(200)
-    // 5 echecs deja comptes + 295 = 300 ; le suivant est refuse
-    for (let i = 0; i < 295; i++) await rpc(`mauvais-x${i}`, msg('ping'))
+    for (let i = 0; i < 300; i++) await rpc(`mauvais-x${i}`, msg('ping'))
     expect((await rpc('mauvais-final', msg('ping'))).status).toBe(429)
+    // plafond atteint : le jeton valide dans la minute passe, un jeton jamais vu non
+    expect((await rpc(connu, msg('ping'))).status).toBe(200)
+    expect((await rpc(jeton(), msg('ping'))).status).toBe(429)
+    // jeton en cache mais revoque : la resolution tourne toujours, donc 401
+    ;(globalThis as any).__revoque = true
+    try {
+      expect((await rpc(revoque, msg('ping'))).status).toBe(401)
+    } finally {
+      delete (globalThis as any).__revoque
+    }
   })
 })
