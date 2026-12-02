@@ -5,12 +5,15 @@ import { EMETTEUR } from '../oauth/config';
 import { resoudreAppelant, type Appelant } from './contexte';
 import { erreur, traiterMessage } from './protocole';
 import { outil } from './outils';
+import { enregistrerOutilsLecture } from './outils-lecture';
 
 // POST /api/mcp : serveur MCP (JSON-RPC 2.0) du connecteur Claude.
 // ⚠️ Monte dans src/index.ts AVANT `cors` et AVANT le limiteur global par IP
 // (tout le trafic de Claude arrive des memes adresses d'Anthropic).
 
 const router = Router();
+
+enregistrerOutilsLecture();
 
 export const LIMITE_APPELS_MINUTE = 60;
 export const LIMITE_ECRITURES_MINUTE = 20;

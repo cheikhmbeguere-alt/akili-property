@@ -1,0 +1,246 @@
+// Outils de lecture du connecteur Claude : chaque outil sur le jeu de deux
+// clients A et B (RLS reelle). Aucun outil ne doit renvoyer une donnee de B
+// a un appelant de A.
+// Spec : docs/superpowers/specs/2026-12-02-connecteur-claude-design.md § 7.
+import { describe, it, expect, beforeAll, afterAll } from 'vitest'
+import { rawPool } from '../../src/config/database'
+import { executer, type Appelant } from '../../src/connecteur/mcp/contexte'
+import { outil, outilsPour, viderRegistre } from '../../src/connecteur/mcp/outils'
+import { traiterMessage } from '../../src/connecteur/mcp/protocole'
+import { enregistrerOutilsLecture } from '../../src/connecteur/mcp/outils-lecture'
+import {
+  enSuperadmin, nettoyer, creerTenant, creerSciImmeuble, creerLot, creerLocataire,
+  creerCompte, inscrire, appelantReel,
+} from './fixtures'
+
+const M = 'test-outils-lecture'
+const ANNEE = new Date().getFullYear()
+const FUITE_B = /SCI B|Immeuble B|Lot B|Locataire-B|Bail-B|-Q-B|-E-B|-B"/
+
+const t = { A: 0, B: 0 }
+const id = { sciA: 0, sciB: 0, lotA1: 0, lotA2: 0, lotB1: 0, lotB2: 0, bailA: 0, bailB: 0 }
+let aA: Appelant
+
+async function appeler(a: Appelant, nom: string, args: unknown = {}) {
+  const o = outil(nom)
+  if (!o) throw new Error(`outil absent : ${nom}`)
+  return executer(a, () => o.executer(a, o.schema.parse(args)))
+}
+
+/** Un client : SCI, immeuble, lot complet avec bail incomplet, lot a surface 0 sans type. */
+async function peupler(nom: 'A' | 'B', tenantId: number, indiceId: number) {
+  const { sci, immeuble } = await creerSciImmeuble(M, nom, tenantId)
+  const lot1 = await creerLot(immeuble, 'L1', `Lot ${nom}1`, 50, 'bureau')
+  const lot2 = await creerLot(immeuble, 'L2', `Lot ${nom}2`, 0, null)
+  const loc = await creerLocataire(M, `Locataire-${nom}`, tenantId, null)
+  const bail = await enSuperadmin(async (c) => {
+    const b = await c.query<{ id: number }>(
+      `INSERT INTO baux (code, lot_id, locataire_id, start_date, loyer_ht, charges_ht, status,
+                         indexation_applicable, indice_id, indice_base_value, indexation_date_month, indexation_date_day)
+       VALUES ($1, $2, $3, '2020-01-01', 1000, 100, 'actif', true, $4, 100, 1, 15) RETURNING id`,
+      [`${M}-Bail-${nom}`, lot1, loc, indiceId],
+    )
+    await c.query(
+      `INSERT INTO quittances (code, bail_id, period_start, period_end, loyer_ht, charges_ht, total_ttc, emission_date, due_date, status)
+       VALUES ($1, $2, '2020-02-01', '2020-02-28', 1000, 100, 1100, '2020-02-01', '2020-02-05', 'emis')`,
+      [`${M}-Q-${nom}`, b.rows[0].id],
+    )
+    await c.query(
+      `INSERT INTO encaissements (bail_id, locataire_id, amount, payment_date, reference)
+       VALUES ($1, $2, 500, $3, $4), ($1, $2, 600, $5, $4)`,
+      [b.rows[0].id, loc, `${ANNEE}-03-10`, `${M}-E-${nom}`, `${ANNEE - 1}-03-10`],
+    )
+    return b.rows[0].id
+  })
+  return { sci, lot1, lot2, bail }
+}
+
+beforeAll(async () => {
+  await nettoyer(M)
+  t.A = await creerTenant(M, 'A')
+  t.B = await creerTenant(M, 'B')
+  const indice = await enSuperadmin(async (c) => {
+    const r = await c.query<{ id: number }>(`INSERT INTO indices (code, name) VALUES ('TOLTEST', $1) RETURNING id`, [`Indice ${M}`])
+    await c.query(`INSERT INTO indice_values (indice_id, year, quarter, value) VALUES ($1, $2, 4, 110)`, [r.rows[0].id, ANNEE - 1])
+    return r.rows[0].id
+  })
+  const a = await peupler('A', t.A, indice)
+  const b = await peupler('B', t.B, indice)
+  Object.assign(id, { sciA: a.sci, lotA1: a.lot1, lotA2: a.lot2, bailA: a.bail, sciB: b.sci, lotB1: b.lot1, lotB2: b.lot2, bailB: b.bail })
+  const adminA = await creerCompte(M, 'admin-a', 'admin', t.A)
+  const clientId = await inscrire(M)
+  aA = await appelantReel(clientId, adminA, t.A)
+  enregistrerOutilsLecture()
+})
+
+afterAll(async () => {
+  await nettoyer(M)
+  await rawPool.end()
+})
+
+describe.sequential('enregistrement', () => {
+  it('six outils, tous en lecture, descriptions en francais, idempotent', () => {
+    enregistrerOutilsLecture()
+    const noms = ['rechercher', 'etat_locatif', 'elements_manquants', 'impayes', 'indexations_a_venir', 'encaissements']
+    for (const n of noms) {
+      const o = outil(n)!
+      expect(o, n).toBeDefined()
+      expect(o.lecture).toBe(true)
+      expect(o.description.length).toBeGreaterThan(20)
+      expect(o.description).not.toContain('—')
+    }
+    expect(outilsPour({ ...aA, role: 'viewer' }).filter((o) => noms.includes(o.nom))).toHaveLength(6)
+  })
+
+  it('traiterMessage tools/list expose les six outils', async () => {
+    const r = await traiterMessage({ jsonrpc: '2.0', id: 1, method: 'tools/list' }, aA)
+    const noms = (r!.result as any).tools.map((o: any) => o.name)
+    for (const n of ['rechercher', 'etat_locatif', 'elements_manquants', 'impayes', 'indexations_a_venir', 'encaissements']) {
+      expect(noms).toContain(n)
+    }
+  })
+})
+
+describe.sequential('rechercher', () => {
+  it('trouve par nom, ne renvoie rien de B', async () => {
+    const r = await appeler(aA, 'rechercher', { terme: M })
+    expect(r.erreur).toBeUndefined()
+    const c = r.contenu as any
+    expect(c.tronque).toBe(false)
+    const types = c.resultats.map((x: any) => x.type)
+    expect(types).toEqual(expect.arrayContaining(['sci', 'immeuble', 'locataire', 'bail']))
+    expect(JSON.stringify(c)).not.toMatch(FUITE_B)
+    expect(c.resultats.every((x: any) => typeof x.id === 'number' && x.libelle && 'sci' in x)).toBe(true)
+  })
+
+  it('filtre par type', async () => {
+    const c = (await appeler(aA, 'rechercher', { terme: 'Lot A', type: 'lot' })).contenu as any
+    expect(c.resultats.length).toBeGreaterThan(0)
+    expect(c.resultats.every((x: any) => x.type === 'lot')).toBe(true)
+  })
+
+  it('terme trop court refuse', () => {
+    expect(() => outil('rechercher')!.schema.parse({ terme: 'a' })).toThrow()
+  })
+
+  it('tronque au-dela de 20', async () => {
+    const lots = Array.from({ length: 25 }, (_, i) => i)
+    await enSuperadmin(async (c) => {
+      const imm = await c.query<{ immeuble_id: number }>(`SELECT immeuble_id FROM lots WHERE id = $1`, [id.lotA1])
+      for (const i of lots) {
+        await c.query(`INSERT INTO lots (immeuble_id, code, name, surface, type) VALUES ($1, $2, $3, 10, 'x')`, [imm.rows[0].immeuble_id, `Z${i}`, `Zebulon ${i}`])
+      }
+    })
+    const c = (await appeler(aA, 'rechercher', { terme: 'Zebulon', type: 'lot' })).contenu as any
+    expect(c.resultats).toHaveLength(20)
+    expect(c.tronque).toBe(true)
+    await enSuperadmin((c2) => c2.query(`DELETE FROM lots WHERE name LIKE 'Zebulon %'`))
+  })
+})
+
+describe.sequential('etat_locatif', () => {
+  it('lit les lots de A, rien de B', async () => {
+    const r = await appeler(aA, 'etat_locatif')
+    expect(r.erreur).toBeUndefined()
+    const s = JSON.stringify(r.contenu)
+    expect(s).toContain(`Lot A1`)
+    expect(s).not.toMatch(FUITE_B)
+  })
+
+  it('sci_id d un autre client : rien de B', async () => {
+    const r = await appeler(aA, 'etat_locatif', { sci_id: id.sciB })
+    expect(JSON.stringify(r.contenu)).not.toMatch(FUITE_B)
+  })
+})
+
+describe.sequential('elements_manquants', () => {
+  it('signale un lot de surface 0 et sans type', async () => {
+    const c = (await appeler(aA, 'elements_manquants')).contenu as any
+    const lot = c.lots.find((x: any) => x.id === id.lotA2)
+    expect(lot).toBeDefined()
+    expect(lot.manque).toEqual(expect.arrayContaining(['surface', 'type', 'bail actif']))
+    expect(c.lots.find((x: any) => x.id === id.lotA1)?.manque ?? []).not.toContain('surface')
+  })
+
+  it('signale le bail sans indexation, budget de charges, taxe fonciere, et le locataire sans e-mail', async () => {
+    const c = (await appeler(aA, 'elements_manquants')).contenu as any
+    const bail = c.baux.find((x: any) => x.id === id.bailA)
+    expect(bail.manque).toEqual(expect.arrayContaining(['date de derniere indexation', 'budget de charges annuel', 'taxe fonciere annuelle']))
+    expect(c.locataires.some((x: any) => x.manque.includes('e-mail'))).toBe(true)
+  })
+
+  it('rien de B', async () => {
+    const r = await appeler(aA, 'elements_manquants')
+    expect(JSON.stringify(r.contenu)).not.toMatch(FUITE_B)
+    const c = r.contenu as any
+    expect(c.lots.find((x: any) => x.id === id.lotB2)).toBeUndefined()
+  })
+
+  it('filtre par SCI', async () => {
+    const c = (await appeler(aA, 'elements_manquants', { sci_id: id.sciA })).contenu as any
+    expect(c.lots.find((x: any) => x.id === id.lotA2)).toBeDefined()
+  })
+})
+
+describe.sequential('impayes', () => {
+  it('le bail de A est en impaye, rien de B', async () => {
+    const r = await appeler(aA, 'impayes')
+    expect(r.erreur).toBeUndefined()
+    const c = r.contenu as any
+    expect(c.baux.some((b: any) => b.bail_id === id.bailA && b.solde === 1100)).toBe(true)
+    expect(c.baux.some((b: any) => b.bail_id === id.bailB)).toBe(false)
+    expect(JSON.stringify(c)).not.toMatch(FUITE_B)
+  })
+})
+
+describe.sequential('indexations_a_venir', () => {
+  it('liste le bail de A du et au, avec la mention, rien de B', async () => {
+    const r = await appeler(aA, 'indexations_a_venir', { du: `${ANNEE}-01-01`, au: `${ANNEE}-01-31` })
+    expect(r.erreur).toBeUndefined()
+    const c = r.contenu as any
+    expect(c.indexations.some((b: any) => b.bail_id === id.bailA)).toBe(true)
+    expect(c.indexations.some((b: any) => b.bail_id === id.bailB)).toBe(false)
+    expect(c.note).toBe('À appliquer depuis l\'écran Indexations.')
+    expect(JSON.stringify(c)).not.toMatch(FUITE_B)
+  })
+
+  it('hors de la periode : vide', async () => {
+    const c = (await appeler(aA, 'indexations_a_venir', { du: `${ANNEE}-06-01`, au: `${ANNEE}-06-30` })).contenu as any
+    expect(c.indexations.find((b: any) => b.bail_id === id.bailA)).toBeUndefined()
+  })
+
+  it('periode inversee ou date invalide refusees', async () => {
+    expect(() => outil('indexations_a_venir')!.schema.parse({ du: 'demain', au: '2026-01-01' })).toThrow()
+    const r = await appeler(aA, 'indexations_a_venir', { du: '2026-02-01', au: '2026-01-01' })
+    expect(r.erreur).toMatch(/période/i)
+  })
+})
+
+describe.sequential('encaissements', () => {
+  it('encaissements du bail de A, rien de B', async () => {
+    const r = await appeler(aA, 'encaissements', { bail_id: id.bailA })
+    expect(r.erreur).toBeUndefined()
+    const c = r.contenu as any
+    expect(c.encaissements).toHaveLength(2)
+    expect(JSON.stringify(c)).not.toMatch(FUITE_B)
+  })
+
+  it('bail de B : vide', async () => {
+    const c = (await appeler(aA, 'encaissements', { bail_id: id.bailB })).contenu as any
+    expect(c.encaissements).toHaveLength(0)
+  })
+
+  it('filtre du / au', async () => {
+    const c = (await appeler(aA, 'encaissements', { du: `${ANNEE}-01-01`, au: `${ANNEE}-12-31` })).contenu as any
+    expect(c.encaissements.map((e: any) => Number(e.amount))).toEqual([500])
+  })
+})
+
+describe.sequential('refus d un controleur', () => {
+  it('un statut non 2xx devient une erreur d outil en francais', async () => {
+    const { resultatControleur } = await import('../../src/connecteur/mcp/outils-lecture')
+    const r = resultatControleur({ status: 403, corps: { error: 'Accès refusé' } })
+    expect(r.erreur).toMatch(/refus|droit|accès/i)
+    expect(resultatControleur({ status: 500, corps: { error: 'Internal server error' } }).erreur).toMatch(/erreur/i)
+  })
+})
