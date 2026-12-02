@@ -40,7 +40,8 @@ async function lireCompteEtClient(userId: number, tenantId: number) {
       connecteur_claude: string | null;
     }>(
       `SELECT u.email, u.role, u.is_active, u.tenant_id AS user_tenant_id,
-              (SELECT t.connecteur_claude FROM tenants t WHERE t.id = $2) AS connecteur_claude
+              (SELECT t.connecteur_claude FROM tenants t
+                WHERE t.id = $2 AND t.is_active IS NOT FALSE) AS connecteur_claude
          FROM users u
         WHERE u.id = $1`,
       [userId, tenantId],
@@ -57,7 +58,7 @@ async function lireCompteEtClient(userId: number, tenantId: number) {
 
 /**
  * L'appelant d'un jeton d'acces, ou null si le jeton est invalide, le compte
- * inactif, le client `eteint` (ou inconnu), ou en mode `cabinet` pour un
+ * inactif, le client `eteint` (ou inconnu, ou desactive), ou en mode `cabinet` pour un
  * compte non superadmin. Un superadmin est ramene au role `admin` du client
  * choisi au consentement : avec le role `superadmin`, la RLS et
  * `resolveRequestSciIds` laisseraient tout voir quel que soit `app.tenant_id`.
@@ -67,7 +68,8 @@ export async function resoudreAppelant(jetonBrut: string): Promise<Appelant | nu
   if (!acces) return null;
 
   const l = await lireCompteEtClient(acces.userId, acces.tenantId);
-  if (!l || l.is_active === false) return null;
+  // Comme authMiddleware : is_active NULL compte pour inactif.
+  if (!l || !l.is_active) return null;
   if (l.connecteur_claude !== 'cabinet' && l.connecteur_claude !== 'client') return null;
 
   if (l.role === 'superadmin') {
@@ -126,7 +128,8 @@ export type ReponseControleur = { status: number; corps: any };
 
 /**
  * Appelle un controleur Express existant avec l'appelant en `req.user` et une
- * reponse minimale qui capture le statut et le corps. A appeler a l'interieur
+ * reponse minimale (`status`, `json`, `send`, `end`, `sendStatus`, `setHeader`)
+ * qui capture le statut et le corps. A appeler a l'interieur
  * d'`executer`.
  *
  * On attend la fin du controleur (et pas seulement son premier `json`/`send`)
@@ -158,6 +161,8 @@ export async function appelerControleur(
     status(code: number) { statut = code; return res; },
     json: repondre,
     send: repondre,
+    end: () => repondre(undefined),
+    sendStatus(code: number) { statut = code; return repondre(undefined); },
     setHeader() { return res; },
   } as unknown as Response;
 

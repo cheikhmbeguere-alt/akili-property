@@ -135,7 +135,7 @@ afterAll(async () => {
   await rawPool.end()
 })
 
-describe('resoudreAppelant', () => {
+describe.sequential('resoudreAppelant', () => {
   it('jeton inconnu : null', async () => {
     expect(await resoudreAppelant('nimporte-quoi')).toBeNull()
     expect(await resoudreAppelant('')).toBeNull()
@@ -196,9 +196,32 @@ describe('resoudreAppelant', () => {
       await rawPool.query('UPDATE users SET is_active = true WHERE id = $1', [u.adminA])
     }
   })
+
+  it('compte au statut inconnu (is_active NULL) : null, comme authMiddleware', async () => {
+    const j = await jeton(u.adminA, t.A)
+    await rawPool.query('UPDATE users SET is_active = NULL WHERE id = $1', [u.adminA])
+    try {
+      expect(await resoudreAppelant(j)).toBeNull()
+    } finally {
+      await rawPool.query('UPDATE users SET is_active = true WHERE id = $1', [u.adminA])
+    }
+  })
+
+  it('client desactive apres emission : null, superadmin compris', async () => {
+    const jE = await jeton(u.editeurA, t.A)
+    const jS = await jeton(u.superadmin, t.A)
+    await enSuperadmin((c) => c.query('UPDATE tenants SET is_active = false WHERE id = $1', [t.A]))
+    try {
+      expect(await resoudreAppelant(jE)).toBeNull()
+      expect(await resoudreAppelant(jS)).toBeNull()
+    } finally {
+      await enSuperadmin((c) => c.query('UPDATE tenants SET is_active = true WHERE id = $1', [t.A]))
+    }
+    expect(await resoudreAppelant(jE)).not.toBeNull()
+  })
 })
 
-describe('executer + appelerControleur : on voit ce que la personne voit a l ecran', () => {
+describe.sequential('executer + appelerControleur : on voit ce que la personne voit a l ecran', () => {
   it('editeur de A ne lit pas un lot de B', async () => {
     const a = await appelant(u.editeurA, t.A)
     expect((await lireLot(a, lot.B1)).status).toBe(404)
@@ -255,6 +278,14 @@ describe('executer + appelerControleur : on voit ce que la personne voit a l ecr
     const a = await appelant(u.adminA, t.A)
     const r = await executer(a, () => appelerControleur(a, async (_req, res) => { res.status(204).send() }, {}))
     expect(r).toEqual({ status: 204, corps: undefined })
+  })
+
+  it('end et sendStatus repondent aussi', async () => {
+    const a = await appelant(u.adminA, t.A)
+    const r1 = await executer(a, () => appelerControleur(a, async (_req, res) => { res.status(204).end() }, {}))
+    expect(r1).toEqual({ status: 204, corps: undefined })
+    const r2 = await executer(a, () => appelerControleur(a, async (_req, res) => { res.sendStatus(202) }, {}))
+    expect(r2).toEqual({ status: 202, corps: undefined })
   })
 
   it('controleur qui ne repond pas : erreur 500, pas d attente infinie', async () => {
