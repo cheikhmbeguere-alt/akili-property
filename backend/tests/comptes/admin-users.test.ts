@@ -181,3 +181,52 @@ describe('setUserSciPermissions : SCI du client du compte cible', () => {
     expect(r.status).toBe(400)
   })
 })
+
+describe('identifiants hors de la plage entiere de Postgres : 400, pas de plantage', () => {
+  it('sci_ids hors plage : 400', async () => {
+    const r = await appeler(superadmin, 'PUT', `/api/admin/users/${editeurA}/sci-permissions`, { sci_ids: [2147483648] })
+    expect(r.status).toBe(400)
+  })
+
+  it('identifiant de compte hors plage (lecture et ecriture des acces) : 400', async () => {
+    for (const auteur of [superadmin, adminA]) {
+      const ecrire = await appeler(auteur, 'PUT', '/api/admin/users/99999999999/sci-permissions', { sci_ids: [] })
+      expect(ecrire.status).toBe(400)
+      const lire = await appeler(auteur, 'GET', '/api/admin/users/99999999999/sci-permissions')
+      expect(lire.status).toBe(400)
+    }
+  })
+
+  it('tenant_id hors plage a la creation : 400', async () => {
+    const r = await appeler(superadmin, 'POST', '/api/admin/users', nouveau('horsplage', { tenant_id: 2147483648 }))
+    expect(r.status).toBe(400)
+    expect(await compteParEmail(`${MARQUE}-horsplage@exemple.fr`)).toBeUndefined()
+  })
+
+  it('le serveur repond toujours apres ces appels', async () => {
+    expect((await appeler(superadmin, 'GET', '/api/admin/users')).status).toBe(200)
+  })
+})
+
+describe('compte superadmin cible et deplacement de client', () => {
+  it('un admin de client ne peut ni lire ni modifier un compte superadmin', async () => {
+    const lire = await appeler(adminA, 'GET', `/api/admin/users/${superadmin}/sci-permissions`)
+    expect([403, 404]).toContain(lire.status)
+    const modifier = await appeler(adminA, 'PUT', `/api/admin/users/${superadmin}`, { first_name: 'Pirate' })
+    expect([403, 404]).toContain(modifier.status)
+    const u = (await rawPool.query('SELECT first_name FROM users WHERE id = $1', [superadmin])).rows[0]
+    expect(u.first_name).toBe('Test')
+  })
+
+  it('updateUser ignore un tenant_id envoye (superadmin comme admin)', async () => {
+    const parSuper = await appeler(superadmin, 'PUT', `/api/admin/users/${editeurA}`, { first_name: 'Paule', tenant_id: clientB })
+    expect(parSuper.status).toBe(200)
+    const parAdmin = await appeler(adminA, 'PUT', `/api/admin/users/${editeurA}`, { first_name: 'Paula', tenant_id: clientB })
+    expect(parAdmin.status).toBe(200)
+    const u = await attendre(
+      async () => (await rawPool.query('SELECT first_name, tenant_id FROM users WHERE id = $1', [editeurA])).rows[0],
+      (v) => v.first_name === 'Paula',
+    )
+    expect(u.tenant_id).toBe(clientA)
+  })
+})

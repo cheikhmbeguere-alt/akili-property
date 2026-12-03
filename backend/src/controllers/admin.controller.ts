@@ -5,6 +5,19 @@ import pool from '../config/database';
 
 const VALID_ROLES = ['viewer', 'editor', 'admin']; // superadmin géré séparément
 
+// Identifiant SQL valide : entier de 1 à 2147483647 (type integer de Postgres).
+// Au-delà, Postgres lève « out of range » : on refuse avant d'interroger la base.
+const ID_MAX = 2147483647;
+function idValide(v: unknown): v is number {
+  return typeof v === 'number' && Number.isSafeInteger(v) && v > 0 && v <= ID_MAX;
+}
+/** Identifiant de route (chaîne de chiffres) converti, ou null s'il est invalide. */
+function idDeRoute(brut: string): number | null {
+  if (!/^\d{1,10}$/.test(brut)) return null;
+  const n = Number(brut);
+  return idValide(n) ? n : null;
+}
+
 // ─── Helper : s'assurer qu'un user cible appartient au même tenant ────────────
 async function assertSameTenant(
   requesterId: number,
@@ -14,13 +27,14 @@ async function assertSameTenant(
   res: Response
 ): Promise<boolean> {
   if (requesterRole === 'superadmin') return true; // superadmin passe partout
-  const r = await pool.query('SELECT tenant_id FROM users WHERE id = $1', [targetUserId]);
+  const r = await pool.query('SELECT tenant_id, role FROM users WHERE id = $1', [targetUserId]);
   if (r.rows.length === 0) {
     res.status(404).json({ error: 'Utilisateur introuvable' });
     return false;
   }
-  if (r.rows[0].tenant_id !== requesterTenantId) {
-    res.status(403).json({ error: 'Accès refusé — utilisateur hors de votre cabinet' });
+  // Un compte superadmin n'est jamais géré par un administrateur de client
+  if (r.rows[0].role === 'superadmin' || r.rows[0].tenant_id !== requesterTenantId) {
+    res.status(403).json({ error: 'Accès refusé : utilisateur hors de votre cabinet' });
     return false;
   }
   return true;
@@ -82,7 +96,7 @@ export const createUser = async (req: AuthRequest, res: Response) => {
   if (requesterRole === 'superadmin') {
     const brut = req.body.tenant_id;
     clientChoisi = typeof brut === 'number' || (typeof brut === 'string' && /^\d+$/.test(brut)) ? Number(brut) : NaN;
-    if (!Number.isSafeInteger(clientChoisi) || clientChoisi <= 0) {
+    if (!idValide(clientChoisi)) {
       return res.status(400).json({ error: 'Choisissez le client auquel rattacher ce compte' });
     }
   }
@@ -122,10 +136,13 @@ export const createUser = async (req: AuthRequest, res: Response) => {
 
 // GET /api/admin/users/:id/sci-permissions
 export const getUserSciPermissions = async (req: AuthRequest, res: Response) => {
-  const { id } = req.params;
-  const ok = await assertSameTenant(req.user!.id, req.user!.tenantId, req.user!.role, parseInt(id), res);
-  if (!ok) return;
+  const id = idDeRoute(req.params.id);
+  if (id === null) {
+    return res.status(400).json({ error: 'Identifiant invalide' });
+  }
   try {
+    const ok = await assertSameTenant(req.user!.id, req.user!.tenantId, req.user!.role, id, res);
+    if (!ok) return;
     const result = await pool.query(
       `SELECT sci_id FROM user_sci_permissions WHERE user_id = $1`,
       [id]
@@ -138,38 +155,42 @@ export const getUserSciPermissions = async (req: AuthRequest, res: Response) => 
 
 // PUT /api/admin/users/:id/sci-permissions
 export const setUserSciPermissions = async (req: AuthRequest, res: Response) => {
-  const { id } = req.params;
+  const id = idDeRoute(req.params.id);
   const { sci_ids } = req.body; // number[]
-  if (!/^\d+$/.test(id)) {
+  if (id === null) {
     return res.status(400).json({ error: 'Identifiant invalide' });
   }
-
-  const ok = await assertSameTenant(req.user!.id, req.user!.tenantId, req.user!.role, parseInt(id), res);
-  if (!ok) return;
-
-  if (!Array.isArray(sci_ids) || !sci_ids.every((v: unknown) => Number.isSafeInteger(v) && (v as number) > 0)) {
+  if (!Array.isArray(sci_ids) || !sci_ids.every(idValide)) {
     return res.status(400).json({ error: 'sci_ids doit être un tableau d\'identifiants' });
   }
   const ids: number[] = [...new Set<number>(sci_ids)];
 
-  // Les SCI doivent appartenir au client du compte CIBLE, quel que soit le rôle
-  // de l'auteur (superadmin compris) : jamais de SCI d'un autre client.
-  const cible = await pool.query('SELECT tenant_id FROM users WHERE id = $1', [parseInt(id)]);
-  if (cible.rows.length === 0) {
-    return res.status(404).json({ error: 'Utilisateur introuvable' });
-  }
-  const clientCible: number | null = cible.rows[0].tenant_id ?? null;
-  if (clientCible === null) {
-    return res.status(400).json({ error: 'Ce compte n\'est rattaché à aucun client' });
-  }
-  if (ids.length > 0) {
-    const check = await pool.query(
-      `SELECT COUNT(*) AS cnt FROM sci WHERE id = ANY($1::int[]) AND tenant_id = $2`,
-      [ids, clientCible]
-    );
-    if (parseInt(check.rows[0].cnt) !== ids.length) {
-      return res.status(403).json({ error: 'Certaines SCI n\'appartiennent pas au client de ce compte' });
+  try {
+    const ok = await assertSameTenant(req.user!.id, req.user!.tenantId, req.user!.role, id, res);
+    if (!ok) return;
+
+    // Les SCI doivent appartenir au client du compte CIBLE, quel que soit le rôle
+    // de l'auteur (superadmin compris) : jamais de SCI d'un autre client.
+    const cible = await pool.query('SELECT tenant_id FROM users WHERE id = $1', [id]);
+    if (cible.rows.length === 0) {
+      return res.status(404).json({ error: 'Utilisateur introuvable' });
     }
+    const clientCible: number | null = cible.rows[0].tenant_id ?? null;
+    if (clientCible === null) {
+      return res.status(400).json({ error: 'Ce compte n\'est rattaché à aucun client' });
+    }
+    if (ids.length > 0) {
+      const check = await pool.query(
+        `SELECT COUNT(*) AS cnt FROM sci WHERE id = ANY($1::int[]) AND tenant_id = $2`,
+        [ids, clientCible]
+      );
+      if (parseInt(check.rows[0].cnt) !== ids.length) {
+        return res.status(403).json({ error: 'Certaines SCI n\'appartiennent pas au client de ce compte' });
+      }
+    }
+  } catch (error) {
+    console.error('setUserSciPermissions check error:', error);
+    return res.status(500).json({ error: 'Erreur serveur' });
   }
 
   const client = await pool.connect();
@@ -195,11 +216,20 @@ export const setUserSciPermissions = async (req: AuthRequest, res: Response) => 
 
 // PUT /api/admin/users/:id
 export const updateUser = async (req: AuthRequest, res: Response) => {
-  const { id } = req.params;
   const { first_name, last_name, role, is_active, password } = req.body;
+  const userId = idDeRoute(req.params.id);
+  if (userId === null) {
+    return res.status(400).json({ error: 'Identifiant invalide' });
+  }
+  const id = String(userId);
 
-  const ok = await assertSameTenant(req.user!.id, req.user!.tenantId, req.user!.role, parseInt(id), res);
-  if (!ok) return;
+  try {
+    const ok = await assertSameTenant(req.user!.id, req.user!.tenantId, req.user!.role, userId, res);
+    if (!ok) return;
+  } catch (error) {
+    console.error('updateUser check error:', error);
+    return res.status(500).json({ error: 'Erreur serveur' });
+  }
 
   // Empêcher l'admin de se modifier lui-même (rôle ou désactivation)
   if (parseInt(id) === req.user?.id) {
