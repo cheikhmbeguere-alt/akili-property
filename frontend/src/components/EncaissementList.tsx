@@ -1,10 +1,10 @@
 import { useState, useEffect } from 'react'
 import { encaissementsAPI } from '../services/api'
 import toast from 'react-hot-toast'
-import { format } from 'date-fns'
-import { fr } from 'date-fns/locale'
 import Protect from './Protect'
 import Pagination, { usePagination } from './Pagination'
+import { Link2, Wallet } from 'lucide-react'
+import { EmptyState, Spinner, fmtMontant, fmtDate } from './ui'
 
 const PAGE_SIZE = 25
 
@@ -28,23 +28,17 @@ const TYPE_LABELS: Record<string, string> = {
 }
 
 function fmtEur(n: any) {
-  return parseFloat(n || 0).toLocaleString('fr-FR', { minimumFractionDigits: 2 }) + ' €'
+  return fmtMontant(parseFloat(n || 0))
 }
 
 function SourceBadge({ source }: { source: string }) {
   if (source === 'pennylane' || source === 'import_csv') {
     return (
-      <span className="text-xs px-2 py-0.5 rounded-full font-medium"
-        style={{ backgroundColor: '#F5F0DC', color: '#978A47' }}>
-        📥 Import
-      </span>
+      <span className="badge-info">Import</span>
     )
   }
   return (
-    <span className="text-xs px-2 py-0.5 rounded-full font-medium"
-      style={{ backgroundColor: '#f1f5f9', color: '#64748b' }}>
-      ✏️ Manuel
-    </span>
+    <span className="badge-termine">Manuel</span>
   )
 }
 
@@ -107,50 +101,49 @@ function LettrageModal({ encaissement, onClose, onSuccess }: {
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4"
       style={{ backgroundColor: 'rgba(0,0,0,0.4)' }} onClick={onClose}>
-      <div className="bg-white rounded-2xl shadow-xl w-full max-w-lg p-6 max-h-[85vh] overflow-y-auto"
+      <div className="bg-white rounded shadow-xl w-full max-w-lg p-6 max-h-[85vh] overflow-y-auto"
         onClick={e => e.stopPropagation()}>
 
         {/* Header */}
         <div className="mb-5">
-          <h2 className="text-base font-bold" style={{ color: '#1a1a1a' }}>Lettrage</h2>
-          <p className="text-sm mt-0.5" style={{ color: '#6b7280' }}>
-            {encNom} · <span className="font-semibold" style={{ color: '#978A47' }}>
+          <h2 className="text-base font-bold" style={{ color: '#111111' }}>Lettrage</h2>
+          <p className="text-sm mt-0.5" style={{ color: '#6B6B6B' }}>
+            {encNom} · <span className="font-semibold tabular-nums" style={{ color: '#111111' }}>
               {fmtEur(encaissement.amount)}
             </span>
-            {' '}du {format(new Date(encaissement.payment_date), 'd MMM yyyy', { locale: fr })}
+            {' '}du {fmtDate(encaissement.payment_date)}
           </p>
         </div>
 
         {loading ? (
           <div className="flex justify-center py-8">
-            <div className="animate-spin rounded-full h-6 w-6 border-2 border-t-transparent"
-              style={{ borderColor: '#978A47', borderTopColor: 'transparent' }} />
+            <Spinner />
           </div>
         ) : (
           <>
             {/* Lettrages existants */}
             {lettrages.length > 0 && (
               <div className="mb-5">
-                <p className="text-xs font-semibold uppercase tracking-wide mb-2" style={{ color: '#6b7280' }}>
-                  ✅ Déjà lettrés
+                <p className="text-xs font-semibold uppercase tracking-wide mb-2" style={{ color: '#6B6B6B' }}>
+                  Déjà lettrés
                 </p>
                 <div className="space-y-2">
                   {lettrages.map(l => {
                     const d = new Date(l.period_start)
                     return (
-                      <div key={l.id} className="flex items-center justify-between rounded-lg px-3 py-2"
-                        style={{ backgroundColor: '#f0fdf4', border: '1px solid #bbf7d0' }}>
+                      <div key={l.id} className="flex items-center justify-between rounded-sm px-3 py-2"
+                        style={{ backgroundColor: '#E3F1E8' }}>
                         <div>
-                          <span className="text-sm font-medium" style={{ color: '#166534' }}>
+                          <span className="text-sm font-medium" style={{ color: '#2E7D4F' }}>
                             {l.quittance_code}
                           </span>
-                          <span className="text-xs ml-2" style={{ color: '#6b7280' }}>
+                          <span className="text-xs ml-2" style={{ color: '#6B6B6B' }}>
                             {MOIS_FR[d.getMonth() + 1]} {d.getFullYear()}
                           </span>
                         </div>
                         <Protect minRole="editor">
                           <button onClick={() => handleDeleteLettrage(l.id)}
-                            className="text-xs font-medium" style={{ color: '#ef4444' }}>
+                            className="text-xs font-medium" style={{ color: '#B3261E' }}>
                             Délettrer
                           </button>
                         </Protect>
@@ -164,19 +157,18 @@ function LettrageModal({ encaissement, onClose, onSuccess }: {
             {/* Quittances disponibles */}
             {quittances.length === 0 ? (
               <div className="text-center py-6">
-                <p className="text-sm" style={{ color: '#9ca3af' }}>
+                <p className="text-sm" style={{ color: '#6B6B6B' }}>
                   {lettrages.length > 0
                     ? 'Toutes les quittances émises sont déjà lettrées.'
                     : 'Aucune quittance émise à lettrer pour ce bail.'}
                 </p>
-                <button onClick={onClose} className="mt-4 px-4 py-2 text-sm font-medium rounded-lg border"
-                  style={{ borderColor: '#e2e8f0', color: '#6b7280' }}>
+                <button onClick={onClose} className="btn-secondary mt-4">
                   Fermer
                 </button>
               </div>
             ) : (
               <>
-                <p className="text-xs font-semibold uppercase tracking-wide mb-2" style={{ color: '#6b7280' }}>
+                <p className="text-xs font-semibold uppercase tracking-wide mb-2" style={{ color: '#6B6B6B' }}>
                   Quittances à lettrer
                 </p>
                 <div className="space-y-2 mb-5">
@@ -185,24 +177,24 @@ function LettrageModal({ encaissement, onClose, onSuccess }: {
                     const checked = selected.includes(q.id)
                     return (
                       <label key={q.id}
-                        className="flex items-center justify-between rounded-lg px-3 py-2.5 cursor-pointer transition-colors"
+                        className="flex items-center justify-between rounded-sm px-3 py-2.5 cursor-pointer transition-colors"
                         style={{
-                          backgroundColor: checked ? '#F5F0DC' : '#faf9f7',
-                          border: `1px solid ${checked ? '#978A47' : '#e2e8f0'}`,
+                          backgroundColor: checked ? '#FBF8EC' : '#FFFFFF',
+                          border: `1px solid ${checked ? '#AF9500' : '#E5E5E5'}`,
                         }}>
                         <div className="flex items-center gap-3">
                           <input type="checkbox" checked={checked} onChange={() => toggle(q.id)}
-                            style={{ accentColor: '#978A47' }} />
+                            style={{ accentColor: '#AF9500' }} />
                           <div>
-                            <span className="text-sm font-medium" style={{ color: '#1a1a1a' }}>
+                            <span className="text-sm font-medium" style={{ color: '#111111' }}>
                               {TYPE_LABELS[q.type_document] || q.type_document}
                             </span>
-                            <span className="text-xs ml-2" style={{ color: '#6b7280' }}>
+                            <span className="text-xs ml-2" style={{ color: '#6B6B6B' }}>
                               {MOIS_FR[d.getMonth() + 1]} {d.getFullYear()}
                             </span>
                           </div>
                         </div>
-                        <span className="text-sm font-semibold" style={{ color: '#1a1a1a' }}>
+                        <span className="text-sm font-semibold tabular-nums" style={{ color: '#111111' }}>
                           {fmtEur(q.total_ttc)}
                         </span>
                       </label>
@@ -210,14 +202,12 @@ function LettrageModal({ encaissement, onClose, onSuccess }: {
                   })}
                 </div>
                 <div className="flex justify-end gap-3">
-                  <button onClick={onClose} className="px-4 py-2 text-sm font-medium rounded-lg border"
-                    style={{ borderColor: '#e2e8f0', color: '#6b7280' }}>
+                  <button onClick={onClose} className="btn-secondary">
                     Annuler
                   </button>
                   <Protect minRole="editor">
                     <button onClick={handleLettrer} disabled={!selected.length || submitting}
-                      className="px-4 py-2 text-sm font-semibold rounded-lg text-white disabled:opacity-40"
-                      style={{ backgroundColor: '#978A47' }}>
+                      className="btn-primary">
                       {submitting ? '…' : `Lettrer (${selected.length})`}
                     </button>
                   </Protect>
@@ -253,23 +243,18 @@ export default function EncaissementList({ list, onEdit, onRefresh }: Props) {
 
   if (!list.length) {
     return (
-      <div className="flex flex-col items-center justify-center py-16 gap-3">
-        <span style={{ fontSize: '40px' }}>💸</span>
-        <p className="text-sm font-medium" style={{ color: '#1a1a1a' }}>Aucun encaissement enregistré</p>
-        <p className="text-xs" style={{ color: '#9ca3af' }}>Ajoutez un paiement manuellement ou importez via Pennylane</p>
-      </div>
+      <EmptyState icon={Wallet} title="Aucun encaissement enregistré" hint="Ajoutez un paiement manuellement ou importez via Pennylane" />
     )
   }
 
   return (
     <>
       <div className="overflow-x-auto">
-        <table className="w-full text-sm">
+        <table className="table-akili">
           <thead>
-            <tr style={{ backgroundColor: '#faf9f7', borderBottom: '1px solid #ede9e6' }}>
+            <tr>
               {['Date', 'Locataire', 'Bail / Lot', 'Montant', 'Méthode', 'Source', 'Lettrage', 'Actions'].map(h => (
-                <th key={h} className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide"
-                  style={{ color: '#9ca3af' }}>{h}</th>
+                <th key={h} style={h === 'Montant' ? { textAlign: 'right' } : undefined}>{h}</th>
               ))}
             </tr>
           </thead>
@@ -279,25 +264,25 @@ export default function EncaissementList({ list, onEdit, onRefresh }: Props) {
                 ? e.locataire_company || '—'
                 : [e.locataire_first_name, e.locataire_last_name].filter(Boolean).join(' ') || '—'
               const dateStr = e.payment_date
-                ? format(new Date(e.payment_date), 'd MMM yyyy', { locale: fr })
+                ? fmtDate(e.payment_date)
                 : '—'
               const lettragesCount = Array.isArray(e.lettrages) ? e.lettrages.length : 0
               const isLettre = lettragesCount > 0
 
               return (
-                <tr key={e.id} className="table-row-hover border-b" style={{ borderColor: '#f5f3f0' }}>
-                  <td className="px-4 py-3 font-medium" style={{ color: '#1a1a1a' }}>{dateStr}</td>
-                  <td className="px-4 py-3" style={{ color: '#374151' }}>{nom}</td>
+                <tr key={e.id} className="table-row-hover">
+                  <td className="px-4 py-3 font-medium tabular-nums whitespace-nowrap" style={{ color: '#111111' }}>{dateStr}</td>
+                  <td className="px-4 py-3" style={{ color: '#2B2B2B' }}>{nom}</td>
                   <td className="px-4 py-3">
                     {e.bail_code
-                      ? <span className="text-xs font-medium" style={{ color: '#978A47' }}>{e.bail_code} · {e.lot_name || e.lot_code}</span>
-                      : <span style={{ color: '#9ca3af' }}>—</span>
+                      ? <span className="text-xs font-medium" style={{ color: '#756400' }}>{e.bail_code} · {e.lot_name || e.lot_code}</span>
+                      : <span style={{ color: '#6B6B6B' }}>—</span>
                     }
                   </td>
-                  <td className="px-4 py-3 font-semibold" style={{ color: '#1a1a1a' }}>
-                    {parseFloat(e.amount).toLocaleString('fr-FR', { style: 'currency', currency: 'EUR' })}
+                  <td className="num px-4 py-3 font-semibold" style={{ color: '#111111' }}>
+                    {fmtMontant(parseFloat(e.amount))}
                   </td>
-                  <td className="px-4 py-3" style={{ color: '#6b7280' }}>
+                  <td className="px-4 py-3" style={{ color: '#6B6B6B' }}>
                     {METHODE_LABELS[e.payment_method] || e.payment_method || '—'}
                   </td>
                   <td className="px-4 py-3"><SourceBadge source={e.source || 'manuel'} /></td>
@@ -305,28 +290,28 @@ export default function EncaissementList({ list, onEdit, onRefresh }: Props) {
                   <td className="px-4 py-3">
                     {e.bail_id ? (
                       <button onClick={() => setLettrageEnc(e)}
-                        className="text-xs px-2 py-0.5 rounded-full font-medium transition-colors"
+                        className="inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded-sm font-medium transition-colors"
                         style={{
-                          backgroundColor: isLettre ? '#dcfce7' : '#fef3c7',
-                          color: isLettre ? '#166534' : '#92400e',
+                          backgroundColor: isLettre ? '#E3F1E8' : '#FBEBD6',
+                          color: isLettre ? '#2E7D4F' : '#B26A00',
                         }}>
-                        {isLettre ? `✅ ${lettragesCount} lettrée(s)` : '🔗 Lettrer'}
+                        {isLettre ? `${lettragesCount} lettrée(s)` : <><Link2 size={12} strokeWidth={1.5} aria-hidden /> Lettrer</>}
                       </button>
                     ) : (
-                      <span className="text-xs" style={{ color: '#d1d5db' }}>—</span>
+                      <span className="text-xs" style={{ color: '#CFCFCF' }}>—</span>
                     )}
                   </td>
                   <td className="px-4 py-3">
                     <div className="flex items-center gap-3">
                       <Protect minRole="editor">
                         <button onClick={() => onEdit(e)} className="text-sm font-medium transition-colors"
-                          style={{ color: '#978A47' }}>Modifier</button>
+                          style={{ color: '#756400' }}>Modifier</button>
                       </Protect>
                       <Protect minRole="admin">
                         <button onClick={() => handleDelete(e.id)}
                           disabled={deletingId === e.id}
                           className="text-sm font-medium transition-colors disabled:opacity-40"
-                          style={{ color: '#ef4444' }}>
+                          style={{ color: '#B3261E' }}>
                           {deletingId === e.id ? '…' : 'Supprimer'}
                         </button>
                       </Protect>

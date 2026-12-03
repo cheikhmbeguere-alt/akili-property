@@ -27,16 +27,16 @@ export default function Pagination({ total, page, pageSize, onPage }: Pagination
     pages.push(totalPages)
   }
 
-  const btnBase = 'inline-flex items-center justify-center h-8 min-w-[2rem] px-2 rounded-lg text-xs font-semibold transition-colors'
-  const btnActive = 'text-white'
-  const btnInactive = 'hover:bg-slate-100'
+  const btnBase = 'inline-flex items-center justify-center h-8 min-w-[2rem] px-2 rounded-sm text-xs font-semibold tabular-nums transition-colors'
+  const btnActive = 'text-black'
+  const btnInactive = 'hover:bg-neutral-100'
   const btnDisabled = 'opacity-40 cursor-not-allowed'
 
   return (
-    <div className="flex items-center justify-between mt-4 pt-4 border-t" style={{ borderColor: '#e2e8f0' }}>
+    <div className="flex items-center justify-between mt-4 pt-4 border-t" style={{ borderColor: '#E5E5E5' }}>
       {/* Compteur */}
-      <span className="text-xs" style={{ color: '#64748b' }}>
-        {start}–{end} sur <strong>{total}</strong>
+      <span className="text-xs" style={{ color: '#6B6B6B' }}>
+        <span className="tabular-nums">{fmtNombre(start)}–{fmtNombre(end)} sur <strong>{fmtNombre(total)}</strong></span>
       </span>
 
       {/* Boutons */}
@@ -46,22 +46,22 @@ export default function Pagination({ total, page, pageSize, onPage }: Pagination
           onClick={() => onPage(page - 1)}
           disabled={page === 1}
           className={`${btnBase} ${page === 1 ? btnDisabled : btnInactive}`}
-          style={{ color: '#64748b' }}
+          style={{ color: '#6B6B6B' }}
         >
-          ‹
+          <ChevronLeft size={16} strokeWidth={1.5} aria-label="Page précédente" />
         </button>
 
         {pages.map((p, i) =>
           p === '...' ? (
-            <span key={`dots-${i}`} className="px-1 text-xs" style={{ color: '#94a3b8' }}>…</span>
+            <span key={`dots-${i}`} className="px-1 text-xs" style={{ color: '#A3A3A3' }}>…</span>
           ) : (
             <button
               key={p}
               onClick={() => onPage(p)}
               className={`${btnBase} ${p === page ? btnActive : btnInactive}`}
               style={p === page
-                ? { backgroundColor: '#0f172a', color: '#fff' }
-                : { color: '#374151' }}
+                ? { backgroundColor: '#F8F5EC', color: '#000', boxShadow: 'inset 0 -2px 0 #AF9500' }
+                : { color: '#2B2B2B' }}
             >
               {p}
             </button>
@@ -73,9 +73,9 @@ export default function Pagination({ total, page, pageSize, onPage }: Pagination
           onClick={() => onPage(page + 1)}
           disabled={page === totalPages}
           className={`${btnBase} ${page === totalPages ? btnDisabled : btnInactive}`}
-          style={{ color: '#64748b' }}
+          style={{ color: '#6B6B6B' }}
         >
-          ›
+          <ChevronRight size={16} strokeWidth={1.5} aria-label="Page suivante" />
         </button>
       </div>
     </div>
@@ -111,3 +111,5 @@ export function usePagination<T>(items: T[], pageSize = 20) {
 
 // Missing imports needed for the hook
 import { useState, useRef } from 'react'
+import { ChevronLeft, ChevronRight } from 'lucide-react'
+import { fmtNombre } from './ui'

@@ -1,7 +1,9 @@
 import { useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../hooks/useAuth'
+import { consommerRetourApresConnexion } from '../contexts/AuthContext'
 import toast from 'react-hot-toast'
+import { Spinner } from '../components/ui'
 
 /**
  * Page intermédiaire après le login Microsoft.
@@ -17,9 +19,18 @@ export default function AuthCallback() {
     const error = params.get('error')
 
     if (token) {
+      // On attend la session avant de naviguer : la page de consentement du
+      // connecteur Claude renverrait sinon vers la connexion.
       loginWithToken(token)
-      toast.success('Connexion Microsoft réussie !')
-      navigate('/', { replace: true })
+        .then(() => {
+          toast.success('Connexion Microsoft réussie')
+          navigate(consommerRetourApresConnexion() ?? '/', { replace: true })
+        })
+        .catch(() => {
+          localStorage.removeItem('token')
+          toast.error('Erreur de connexion Microsoft')
+          navigate('/login', { replace: true })
+        })
     } else {
       const messages: Record<string, string> = {
         microsoft_auth_failed: "Échec de l'authentification Microsoft",
@@ -27,6 +38,7 @@ export default function AuthCallback() {
         no_email:              "Impossible de récupérer votre email Microsoft",
         unauthorized:          "Votre compte n'est pas autorisé à accéder à cette application",
         server_error:          "Erreur serveur lors de la connexion",
+        sso_non_configure:     "La connexion Microsoft n'est pas encore activée",
       }
       toast.error(messages[error || ''] || 'Erreur de connexion Microsoft')
       navigate('/login', { replace: true })
@@ -34,11 +46,10 @@ export default function AuthCallback() {
   }, [])
 
   return (
-    <div className="min-h-screen flex items-center justify-center" style={{ backgroundColor: '#f7f5f3' }}>
+    <div className="min-h-screen flex items-center justify-center bg-white">
       <div className="text-center">
-        <div className="animate-spin rounded-full h-10 w-10 border-2 border-t-transparent mx-auto mb-4"
-          style={{ borderColor: '#978A47', borderTopColor: 'transparent' }} />
-        <p className="text-sm" style={{ color: '#6b7280' }}>Connexion en cours…</p>
+        <div className="mb-4 flex justify-center"><Spinner size={36} /></div>
+        <p className="text-sm" style={{ color: '#6B6B6B' }}>Connexion en cours…</p>
       </div>
     </div>
   )

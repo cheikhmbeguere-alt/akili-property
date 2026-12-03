@@ -87,7 +87,7 @@ export const downloadGlobalTemplate = async (_req: AuthRequest, res: Response) =
   const exLot = wsLots.addRow({ code: 'LOT-A1', immeuble_name: 'CLAIROIX', name: 'Entrepôt principal', floor: 0, surface: 1567, type: 'entrepot', notes: '' });
   styleExample(exLot);
   wsLots.addRow([]);
-  const noteLot = wsLots.addRow(['* Réf. lot : laissez vide pour génération automatique (ex: CLAIROIX-001). Vous pouvez saisir votre propre référence.    Type : appartement | maison | bureau | commerce | entrepot | parking | autre']);
+  const noteLot = wsLots.addRow(['* Réf. lot : laissez vide pour génération automatique (ex: CLAIROIX-001). Vous pouvez saisir votre propre référence.    Type : appartement | maison | bureau | commerce | entrepot | parking | cave | atelier | autre']);
   noteLot.getCell(1).font = { italic: true, color: { argb: GRAY }, size: 10 };
   wsLots.mergeCells(`A${noteLot.number}:G${noteLot.number}`);
 
@@ -263,7 +263,7 @@ export const previewGlobalImport = async (req: AuthRequest, res: Response) => {
       // Code : pris tel quel OU auto-généré plus tard (on garde vide pour l'indiquer)
       const code = cellStr(row.getCell(1)) || null;
       const type = cellStr(row.getCell(6)) || 'autre';
-      const VALID_TYPES = ['appartement','maison','bureau','commerce','entrepot','parking','autre'];
+      const VALID_TYPES = ['appartement','maison','bureau','commerce','entrepot','parking','cave','atelier','autre'];
       if (!VALID_TYPES.includes(type)) errors.push(`Lot ligne ${i}: type "${type}" invalide`);
       preview.lots.push({ code, immeuble_name, name: cellStr(row.getCell(3)) || null, floor: cellNum(row.getCell(4)), surface: cellNum(row.getCell(5)), type, notes: cellStr(row.getCell(7)) || null });
     });

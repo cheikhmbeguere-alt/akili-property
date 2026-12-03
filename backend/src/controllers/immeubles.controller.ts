@@ -1,5 +1,6 @@
 import { Response } from 'express';
 import pool from '../config/database';
+import { getAuthorizedSciIds } from '../middleware/auth.middleware';
 import { AuthRequest, resolveRequestSciIds } from '../middleware/auth.middleware';
 
 export const getAllImmeubles = async (req: AuthRequest, res: Response) => {
@@ -87,12 +88,24 @@ export const createImmeuble = async (req: AuthRequest, res: Response) => {
       return res.status(400).json({ error: 'Code, name and address are required' });
     }
 
+    // Hors superadmin : on ne rattache qu'à des SCI autorisées, et l'immeuble
+    // appartient au tenant de l'utilisateur.
+    const role = req.user!.role;
+    if (role !== 'superadmin' && Array.isArray(sci_links) && sci_links.length > 0) {
+      const autorisees = await getAuthorizedSciIds(req.user!.id, role, req.user!.tenantId ?? null);
+      if (sci_links.some((l: any) => !autorisees.includes(Number(l.sci_id)))) {
+        await client.query('ROLLBACK');
+        return res.status(403).json({ error: 'SCI non autorisée' });
+      }
+    }
+    const tenantId = role === 'superadmin' ? null : (req.user!.tenantId ?? null);
+
     // Créer l'immeuble
     const immeubleResult = await client.query(
-      `INSERT INTO immeubles (code, name, address, city, postal_code, total_surface, construction_year) 
-       VALUES ($1, $2, $3, $4, $5, $6, $7) 
+      `INSERT INTO immeubles (code, name, address, city, postal_code, total_surface, construction_year, tenant_id) 
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8) 
        RETURNING *`,
-      [code, name, address, city, postal_code, total_surface, construction_year]
+      [code, name, address, city, postal_code, total_surface, construction_year, tenantId]
     );
 
     const immeubleId = immeubleResult.rows[0].id;
@@ -107,6 +120,15 @@ export const createImmeuble = async (req: AuthRequest, res: Response) => {
         );
       }
     }
+
+    // Superadmin : l'immeuble prend le tenant de sa première SCI
+    await client.query(
+      `UPDATE immeubles SET tenant_id = (
+         SELECT s.tenant_id FROM sci_immeuble si JOIN sci s ON s.id = si.sci_id
+         WHERE si.immeuble_id = $1 ORDER BY si.sci_id LIMIT 1)
+       WHERE id = $1 AND tenant_id IS NULL`,
+      [immeubleId]
+    );
 
     await client.query('COMMIT');
 
@@ -148,7 +170,11 @@ export const updateImmeuble = async (req: AuthRequest, res: Response) => {
            city = COALESCE($4, city),
            postal_code = COALESCE($5, postal_code),
            total_surface = COALESCE($6, total_surface),
-           construction_year = COALESCE($7, construction_year)
+           construction_year = COALESCE($7, construction_year),
+           -- Adresse modifiée : la position sera recalculée (carte de l'accueil)
+           latitude   = CASE WHEN COALESCE($3, address) IS DISTINCT FROM address OR COALESCE($4, city) IS DISTINCT FROM city OR COALESCE($5, postal_code) IS DISTINCT FROM postal_code THEN NULL ELSE latitude END,
+           longitude  = CASE WHEN COALESCE($3, address) IS DISTINCT FROM address OR COALESCE($4, city) IS DISTINCT FROM city OR COALESCE($5, postal_code) IS DISTINCT FROM postal_code THEN NULL ELSE longitude END,
+           geocode_at = CASE WHEN COALESCE($3, address) IS DISTINCT FROM address OR COALESCE($4, city) IS DISTINCT FROM city OR COALESCE($5, postal_code) IS DISTINCT FROM postal_code THEN NULL ELSE geocode_at END
        WHERE id = $8
        RETURNING *`,
       [code, name, address, city, postal_code, total_surface, construction_year, id]

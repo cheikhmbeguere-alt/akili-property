@@ -2,6 +2,13 @@ import { Response } from 'express';
 import pool from '../config/database';
 import { AuthRequest, resolveRequestSciIds } from '../middleware/auth.middleware';
 
+// Montant facultatif : vide = non renseigné (NULL), jamais 0 par défaut.
+const montantOuNull = (v: any): number | null => {
+  if (v === null || v === undefined || v === '') return null;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : null;
+};
+
 export const getAllBaux = async (req: AuthRequest, res: Response) => {
   try {
     const sciIds = await resolveRequestSciIds(req);
@@ -141,6 +148,28 @@ export const createBail = async (req: AuthRequest, res: Response) => {
       });
     }
 
+    // Le lot et le locataire doivent être visibles de l'appelant (RLS), et le
+    // locataire appartenir au même client que le lot : sinon on pourrait
+    // « attraper » le locataire d'un autre client en devinant son id.
+    const verif = await pool.query(
+      `SELECT
+         (SELECT s.tenant_id FROM lots l
+            JOIN sci_immeuble si ON si.immeuble_id = l.immeuble_id
+            JOIN sci s ON s.id = si.sci_id
+           WHERE l.id = $1 ORDER BY si.sci_id LIMIT 1) AS lot_tenant,
+         EXISTS (SELECT 1 FROM lots WHERE id = $1) AS lot_visible,
+         (SELECT tenant_id FROM locataires WHERE id = $2) AS loc_tenant,
+         EXISTS (SELECT 1 FROM locataires WHERE id = $2) AS loc_visible`,
+      [lot_id, locataire_id]
+    );
+    const v = verif.rows[0];
+    if (!v.lot_visible || !v.loc_visible) {
+      return res.status(404).json({ error: 'Lot ou locataire introuvable' });
+    }
+    if (v.loc_tenant !== null && v.lot_tenant !== null && v.loc_tenant !== v.lot_tenant) {
+      return res.status(400).json({ error: 'Le locataire appartient à un autre client que le lot' });
+    }
+
     // Vérifier que le lot n'est pas déjà loué
     const existingBail = await pool.query(
       `SELECT id FROM baux 
@@ -179,9 +208,10 @@ export const createBail = async (req: AuthRequest, res: Response) => {
         indexation_applicable, indice_id, indice_base_value, indice_base_year, indice_base_quarter,
         indexation_date_month, indexation_date_day, indexation_frequency,
         franchise_start_date, franchise_end_date, quittancement_frequency,
-        type_bail, status, notes, solde_reprise, solde_reprise_date, loyer_reprise
+        type_bail, status, notes, solde_reprise, solde_reprise_date, loyer_reprise,
+        last_indexation_date, budget_charges_annuel, taxe_fonciere_annuelle
       )
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32, $33)
        RETURNING *`,
       [
         code, lot_id, locataire_id, start_date, end_date, notice_period_months,
@@ -191,8 +221,21 @@ export const createBail = async (req: AuthRequest, res: Response) => {
         indexation_date_month, indexation_date_day, indexation_frequency || 'annuelle',
         franchise_start_date, franchise_end_date, quittancement_frequency || 'mensuel',
         type_bail || 'commercial', 'actif', notes, solde_reprise || 0,
-        solde_reprise_date || null, loyer_reprise || null
+        solde_reprise_date || null, loyer_reprise || null,
+        req.body.last_indexation_date || null, montantOuNull(req.body.budget_charges_annuel), montantOuNull(req.body.taxe_fonciere_annuelle)
       ]
+    );
+
+    // Locataire créé sans tenant (par le superadmin) : il prend celui de la SCI
+    // du lot. Réservé au superadmin, seul à pouvoir créer un locataire sans tenant.
+    if (req.user!.role === 'superadmin') await pool.query(
+      `UPDATE locataires SET tenant_id = (
+         SELECT s.tenant_id FROM lots l
+         JOIN sci_immeuble si ON si.immeuble_id = l.immeuble_id
+         JOIN sci s ON s.id = si.sci_id
+         WHERE l.id = $2 ORDER BY si.sci_id LIMIT 1)
+       WHERE id = $1 AND tenant_id IS NULL`,
+      [locataire_id, lot_id]
     );
 
     // Log de l'activité
@@ -276,7 +319,10 @@ export const updateBail = async (req: AuthRequest, res: Response) => {
            notes = COALESCE($24, notes),
            solde_reprise = COALESCE($25, solde_reprise),
            solde_reprise_date = $26,
-           loyer_reprise = $27
+           loyer_reprise = $27,
+           last_indexation_date   = CASE WHEN $29 THEN $30::date ELSE last_indexation_date END,
+           budget_charges_annuel  = CASE WHEN $31 THEN $32::numeric ELSE budget_charges_annuel END,
+           taxe_fonciere_annuelle = CASE WHEN $33 THEN $34::numeric ELSE taxe_fonciere_annuelle END
        WHERE id = $28
        RETURNING *`,
       [
@@ -287,7 +333,10 @@ export const updateBail = async (req: AuthRequest, res: Response) => {
         indexation_date_month, indexation_date_day, indexation_frequency || null,
         franchise_start_date, franchise_end_date, quittancement_frequency,
         type_bail, status, notes, solde_reprise,
-        solde_reprise_date || null, loyer_reprise || null, id
+        solde_reprise_date || null, loyer_reprise || null, id,
+        'last_indexation_date' in req.body, req.body.last_indexation_date || null,
+        'budget_charges_annuel' in req.body, montantOuNull(req.body.budget_charges_annuel),
+        'taxe_fonciere_annuelle' in req.body, montantOuNull(req.body.taxe_fonciere_annuelle),
       ]
     );
 

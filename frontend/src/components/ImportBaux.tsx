@@ -1,6 +1,8 @@
 import { useState, useRef } from 'react'
 import toast from 'react-hot-toast'
 import { bauxAPI } from '../services/api'
+import { StatusBadge, fmtMontant, fmtDate } from './ui'
+import { X, Download, Upload, AlertTriangle, CheckCircle2, ArrowLeft } from 'lucide-react'
 
 type Step = 1 | 2 | 3
 type RowAction = 'create' | 'overwrite' | 'ignore'
@@ -91,30 +93,30 @@ export default function ImportBaux({ onClose, onImported }: Props) {
   }
 
   const formatEur = (v: number | null) =>
-    v != null ? (v * 12).toLocaleString('fr-FR', { style: 'currency', currency: 'EUR' }) : '—'
+    v != null ? fmtMontant(v * 12) : '—'
 
   const actionToLabel: Record<RowAction, string> = {
-    create:    '✅ Créer',
-    overwrite: '♻️ Écraser',
-    ignore:    '⏭ Ignorer',
+    create:    'Créer',
+    overwrite: 'Écraser',
+    ignore:    'Ignorer',
   }
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4"
       style={{ backgroundColor: 'rgba(0,0,0,0.5)' }}
       onClick={e => { if (e.target === e.currentTarget) onClose() }}>
-      <div className="bg-white rounded-2xl shadow-2xl w-full flex flex-col"
+      <div className="bg-white rounded shadow-2xl w-full flex flex-col"
         style={{ maxWidth: step === 2 ? '900px' : '520px', maxHeight: '90vh' }}>
 
         {/* Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b" style={{ borderColor: '#e2e8f0' }}>
+        <div className="flex items-center justify-between px-6 py-4 border-b" style={{ borderColor: '#E5E5E5' }}>
           <div>
-            <h2 className="text-base font-bold" style={{ color: '#1a1a1a' }}>Import Excel — Baux</h2>
-            <p className="text-xs mt-0.5" style={{ color: '#9ca3af' }}>
-              Étape {step} / 3 — {step === 1 ? 'Préparer le fichier' : step === 2 ? 'Vérifier & configurer' : 'Import terminé'}
+            <h2 className="section-title">Import Excel · Baux</h2>
+            <p className="text-xs mt-0.5" style={{ color: '#6B6B6B' }}>
+              Étape {step} / 3 · {step === 1 ? 'Préparer le fichier' : step === 2 ? 'Vérifier et configurer' : 'Import terminé'}
             </p>
           </div>
-          <button onClick={onClose} className="text-lg" style={{ color: '#9ca3af' }}>✕</button>
+          <button onClick={onClose} className="btn-ghost" aria-label="Fermer"><X size={18} strokeWidth={1.5} /></button>
         </div>
 
         <div className="overflow-y-auto flex-1 px-6 py-5">
@@ -122,22 +124,20 @@ export default function ImportBaux({ onClose, onImported }: Props) {
           {/* ── Étape 1 ── */}
           {step === 1 && (
             <div className="space-y-5">
-              <div className="rounded-xl border p-4" style={{ borderColor: '#e2e8f0', backgroundColor: '#faf9f7' }}>
-                <p className="text-sm font-semibold mb-2" style={{ color: '#1a1a1a' }}>1. Télécharger le template</p>
-                <p className="text-xs mb-3" style={{ color: '#6b7280' }}>
+              <div className="rounded border p-4" style={{ borderColor: '#E5E5E5' }}>
+                <p className="text-sm font-semibold font-heading mb-2" style={{ color: '#111111' }}>1. Télécharger le modèle</p>
+                <p className="text-xs mb-3" style={{ color: '#6B6B6B' }}>
                   Remplissez le fichier Excel avec vos données. Le loyer et les charges doivent être saisis en <strong>montants annuels HC</strong>.
                 </p>
-                <button onClick={handleDownload}
-                  className="px-4 py-2 text-sm font-semibold rounded-lg border transition-colors"
-                  style={{ borderColor: '#978A47', color: '#978A47' }}>
-                  📥 Télécharger le template
+                <button onClick={handleDownload} className="btn-secondary">
+                  <Download size={16} strokeWidth={1.5} aria-hidden /> Télécharger le modèle
                 </button>
               </div>
 
-              <div className="rounded-xl border p-4" style={{ borderColor: '#e2e8f0', backgroundColor: '#faf9f7' }}>
-                <p className="text-sm font-semibold mb-2" style={{ color: '#1a1a1a' }}>2. Importer le fichier rempli</p>
-                <p className="text-xs mb-3" style={{ color: '#6b7280' }}>
-                  Format accepté : <code>.xlsx</code> — taille max 10 Mo
+              <div className="rounded border p-4" style={{ borderColor: '#E5E5E5' }}>
+                <p className="text-sm font-semibold font-heading mb-2" style={{ color: '#111111' }}>2. Importer le fichier rempli</p>
+                <p className="text-xs mb-3" style={{ color: '#6B6B6B' }}>
+                  Format accepté : <code>.xlsx</code>, 10 Mo maximum
                 </p>
                 <input
                   ref={fileRef}
@@ -149,9 +149,9 @@ export default function ImportBaux({ onClose, onImported }: Props) {
                 <button
                   onClick={() => fileRef.current?.click()}
                   disabled={loading}
-                  className="px-4 py-2 text-sm font-semibold rounded-lg text-white disabled:opacity-50"
-                  style={{ backgroundColor: '#1a1a1a' }}>
-                  {loading ? '⏳ Analyse en cours…' : '📤 Sélectionner le fichier'}
+                  className="btn-primary">
+                  <Upload size={16} strokeWidth={1.5} aria-hidden />
+                  {loading ? 'Analyse en cours…' : 'Sélectionner le fichier'}
                 </button>
               </div>
             </div>
@@ -163,29 +163,29 @@ export default function ImportBaux({ onClose, onImported }: Props) {
               {/* Résumé */}
               <div className="grid grid-cols-4 gap-3">
                 {[
-                  { label: 'Total lignes',  val: summary.total,     color: '#1a1a1a' },
-                  { label: 'Nouvelles',     val: summary.new,       color: '#16a34a' },
-                  { label: 'Conflits',      val: summary.conflicts, color: '#d97706' },
-                  { label: 'Erreurs',       val: summary.errors,    color: '#dc2626' },
+                  { label: 'Total lignes',  val: summary.total },
+                  { label: 'Nouvelles',     val: summary.new },
+                  { label: 'Conflits',      val: summary.conflicts },
+                  { label: 'Erreurs',       val: summary.errors, alerte: summary.errors > 0 },
                 ].map(k => (
-                  <div key={k.label} className="rounded-lg border p-3 text-center" style={{ borderColor: '#e2e8f0' }}>
-                    <p className="text-xl font-bold" style={{ color: k.color }}>{k.val}</p>
-                    <p className="text-xs mt-0.5" style={{ color: '#9ca3af' }}>{k.label}</p>
+                  <div key={k.label} className="card p-3">
+                    <p className="text-[11px] font-semibold uppercase tracking-[0.08em] font-heading text-neutral-500">{k.label}</p>
+                    <p className="text-xl font-semibold font-heading tabular-nums mt-1" style={{ color: k.alerte ? '#B3261E' : '#111111' }}>{k.val}</p>
                   </div>
                 ))}
               </div>
 
               {/* Actions globales conflits */}
               {summary.conflicts > 0 && (
-                <div className="flex items-center gap-2 flex-wrap rounded-lg p-3"
-                  style={{ backgroundColor: '#fffbeb', border: '1px solid #fde68a' }}>
-                  <span className="text-xs font-semibold" style={{ color: '#92400e' }}>
-                    ⚠️ {summary.conflicts} conflit(s) — Action globale :
+                <div className="flex items-center gap-2 flex-wrap rounded p-3"
+                  style={{ backgroundColor: '#FBEBD6' }}>
+                  <AlertTriangle size={16} strokeWidth={1.5} style={{ color: '#B26A00' }} aria-hidden />
+                  <span className="text-xs font-semibold" style={{ color: '#B26A00' }}>
+                    {summary.conflicts} conflit(s) · action globale :
                   </span>
                   {(['overwrite', 'ignore'] as RowAction[]).map(a => (
                     <button key={a} onClick={() => setAllConflicts(a)}
-                      className="px-3 py-1 text-xs font-semibold rounded-full border transition-colors"
-                      style={{ borderColor: '#d97706', color: '#92400e' }}>
+                      className="btn-secondary text-xs px-3 py-1">
                       {actionToLabel[a]} tous
                     </button>
                   ))}
@@ -193,57 +193,55 @@ export default function ImportBaux({ onClose, onImported }: Props) {
               )}
 
               {/* Tableau */}
-              <div className="rounded-xl border overflow-hidden" style={{ borderColor: '#e2e8f0' }}>
+              <div className="rounded border overflow-hidden" style={{ borderColor: '#E5E5E5' }}>
                 <div className="overflow-x-auto">
-                  <table className="w-full text-xs">
+                  <table className="table-akili text-xs">
                     <thead>
-                      <tr style={{ backgroundColor: '#faf9f7', borderBottom: '1px solid #ede9e6' }}>
+                      <tr>
                         {['#', 'Statut', 'Locataire', 'Lot', 'Immeuble', 'Loyer annuel', 'Début', 'Type', 'Action'].map(h => (
-                          <th key={h} className="px-3 py-2.5 text-left font-semibold uppercase tracking-wide whitespace-nowrap"
-                            style={{ color: '#9ca3af' }}>{h}</th>
+                          <th key={h} style={h === 'Loyer annuel' ? { textAlign: 'right' } : undefined}>{h}</th>
                         ))}
                       </tr>
                     </thead>
                     <tbody>
                       {rows.map((row, i) => (
-                        <tr key={row._row} className="border-b" style={{ borderColor: '#f5f3f0' }}>
-                          <td className="px-3 py-2.5" style={{ color: '#9ca3af' }}>{row._row}</td>
+                        <tr key={row._row}>
+                          <td className="px-3 py-2.5" style={{ color: '#6B6B6B' }}>{row._row}</td>
                           <td className="px-3 py-2.5">
-                            {row.status === 'new' && <span className="text-xs px-2 py-0.5 rounded-full font-medium" style={{ backgroundColor: '#dcfce7', color: '#16a34a' }}>Nouveau</span>}
-                            {row.status === 'conflict' && <span className="text-xs px-2 py-0.5 rounded-full font-medium" style={{ backgroundColor: '#fef3c7', color: '#d97706' }}>Conflit</span>}
+                            {row.status === 'new' && <StatusBadge statut="succes">Nouveau</StatusBadge>}
+                            {row.status === 'conflict' && <StatusBadge statut="attention">Conflit</StatusBadge>}
                             {row.status === 'error' && (
-                              <span className="text-xs px-2 py-0.5 rounded-full font-medium" style={{ backgroundColor: '#fee2e2', color: '#dc2626' }}
-                                title={row.errors.join(' | ')}>
+                              <span className="badge-erreur" title={row.errors.join(' | ')}>
                                 Erreur
                               </span>
                             )}
                           </td>
-                          <td className="px-3 py-2.5 font-medium" style={{ color: '#1a1a1a' }}>
+                          <td className="px-3 py-2.5 font-medium" style={{ color: '#111111' }}>
                             {row.prenom} {row.nom}
                             {row.warnings.length > 0 && (
-                              <span className="ml-1 text-xs" style={{ color: '#d97706' }} title={row.warnings.join(' | ')}>⚠️</span>
+                              <span className="ml-1 inline-flex align-middle" style={{ color: '#B26A00' }} title={row.warnings.join(' | ')}><AlertTriangle size={12} strokeWidth={1.5} /></span>
                             )}
                           </td>
-                          <td className="px-3 py-2.5" style={{ color: '#978A47' }}>{row.lot_code}</td>
-                          <td className="px-3 py-2.5" style={{ color: '#6b7280' }}>{row.immeuble_nom}</td>
-                          <td className="px-3 py-2.5 font-medium" style={{ color: '#1a1a1a' }}>{formatEur(row.loyer_ht)}</td>
-                          <td className="px-3 py-2.5" style={{ color: '#6b7280' }}>
-                            {row.start_date ? new Date(row.start_date).toLocaleDateString('fr-FR') : '—'}
+                          <td className="px-3 py-2.5" style={{ color: '#111111' }}>{row.lot_code}</td>
+                          <td className="px-3 py-2.5" style={{ color: '#6B6B6B' }}>{row.immeuble_nom}</td>
+                          <td className="px-3 py-2.5 font-medium num" style={{ color: '#111111' }}>{formatEur(row.loyer_ht)}</td>
+                          <td className="px-3 py-2.5" style={{ color: '#6B6B6B' }}>
+                            {row.start_date ? fmtDate(row.start_date) : '—'}
                           </td>
-                          <td className="px-3 py-2.5 capitalize" style={{ color: '#6b7280' }}>{row.type_bail}</td>
+                          <td className="px-3 py-2.5 capitalize" style={{ color: '#6B6B6B' }}>{row.type_bail}</td>
                           <td className="px-3 py-2.5">
                             {row.status === 'error' ? (
-                              <span className="text-xs" style={{ color: '#dc2626' }}>—</span>
+                              <span className="text-xs" style={{ color: '#B3261E' }}>—</span>
                             ) : row.status === 'new' ? (
-                              <span className="text-xs font-medium" style={{ color: '#16a34a' }}>✅ Créer</span>
+                              <span className="text-xs font-medium" style={{ color: '#2E7D4F' }}>Créer</span>
                             ) : (
                               <select
                                 value={row.action}
                                 onChange={e => setAction(i, e.target.value as RowAction)}
-                                className="border rounded px-2 py-1 text-xs outline-none"
-                                style={{ borderColor: '#e2e8f0', color: '#1a1a1a' }}>
-                                <option value="overwrite">♻️ Écraser</option>
-                                <option value="ignore">⏭ Ignorer</option>
+                                className="border rounded-sm px-2 py-1 text-xs outline-none bg-white"
+                                style={{ borderColor: '#E5E5E5', color: '#111111' }}>
+                                <option value="overwrite">Écraser</option>
+                                <option value="ignore">Ignorer</option>
                               </select>
                             )}
                           </td>
@@ -259,14 +257,12 @@ export default function ImportBaux({ onClose, onImported }: Props) {
           {/* ── Étape 3 ── */}
           {step === 3 && (
             <div className="flex flex-col items-center justify-center py-8 gap-4">
-              <span style={{ fontSize: '48px' }}>✅</span>
-              <p className="text-base font-bold" style={{ color: '#1a1a1a' }}>Import terminé</p>
-              <p className="text-sm text-center" style={{ color: '#6b7280' }}>
+              <CheckCircle2 size={32} strokeWidth={1.5} style={{ color: '#2E7D4F' }} aria-hidden />
+              <p className="section-title">Import terminé</p>
+              <p className="text-sm text-center" style={{ color: '#6B6B6B' }}>
                 Les baux ont été importés avec succès.
               </p>
-              <button onClick={onClose}
-                className="px-6 py-2 text-sm font-semibold rounded-lg text-white mt-2"
-                style={{ backgroundColor: '#1a1a1a' }}>
+              <button onClick={onClose} className="btn-primary mt-2">
                 Fermer
               </button>
             </div>
@@ -275,19 +271,16 @@ export default function ImportBaux({ onClose, onImported }: Props) {
 
         {/* Footer */}
         {step === 2 && (
-          <div className="flex justify-between items-center px-6 py-4 border-t" style={{ borderColor: '#e2e8f0' }}>
-            <button onClick={() => setStep(1)}
-              className="px-4 py-2 text-sm font-medium rounded-lg border"
-              style={{ borderColor: '#e2e8f0', color: '#6b7280' }}>
-              ← Retour
+          <div className="flex justify-between items-center px-6 py-4 border-t" style={{ borderColor: '#E5E5E5' }}>
+            <button onClick={() => setStep(1)} className="btn-secondary">
+              <ArrowLeft size={16} strokeWidth={1.5} aria-hidden /> Retour
             </button>
             <button
               onClick={handleConfirm}
               disabled={loading || rows.filter(r => r.status !== 'error' && r.action === 'create').length === 0 &&
                 rows.filter(r => r.status === 'conflict' && r.action === 'overwrite').length === 0}
-              className="px-5 py-2 text-sm font-semibold rounded-lg text-white disabled:opacity-40"
-              style={{ backgroundColor: '#978A47' }}>
-              {loading ? '⏳ Import en cours…' : `Confirmer l'import (${rows.filter(r => r.status !== 'error' && r.action !== 'ignore').length} baux)`}
+              className="btn-primary">
+              {loading ? 'Import en cours…' : `Confirmer l'import (${rows.filter(r => r.status !== 'error' && r.action !== 'ignore').length} baux)`}
             </button>
           </div>
         )}

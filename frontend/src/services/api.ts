@@ -13,6 +13,13 @@ api.interceptors.request.use((config) => {
   if (token) {
     config.headers.Authorization = `Bearer ${token}`
   }
+  // Filtre « Client » du superadmin : ajouté à tout appel qui ne vise pas déjà
+  // une société précise (le serveur l'ignore pour les autres rôles)
+  let client: string | null = null
+  try { client = localStorage.getItem('akili_selected_client') } catch { /* sans stockage */ }
+  if (client && !(config.params && config.params.sci_id) && !(config.data && typeof config.data === 'object' && 'sci_id' in config.data)) {
+    config.params = { ...(config.params || {}), tenant_id: client }
+  }
   return config
 })
 
@@ -38,7 +45,8 @@ export const authAPI = {
 }
 
 export const sciAPI = {
-  getAll: () => api.get('/sci'),
+  // tenant_id : filtre « Client » (superadmin seulement, ignoré sinon)
+  getAll: (params?: { tenant_id?: number }) => api.get('/sci', { params }),
   getById: (id: number) => api.get(`/sci/${id}`),
   create: (data: any) => api.post('/sci', data),
   update: (id: number, data: any) => api.put(`/sci/${id}`, data),
@@ -183,6 +191,9 @@ export const pennylaneAPI = {
   importOne:        (data: any)                            => api.post('/pennylane/import', data),
   importBatch:      (items: any[])                         => api.post('/pennylane/import-batch', { items }),
   getTreasury:      ()                                     => api.get('/pennylane/treasury'),
+  getLiens:         (sciId: number)                        => api.get('/pennylane/liens', { params: { sci_id: sciId } }),
+  saveLiens:        (sciId: number, liens: any[])          => api.put('/pennylane/liens', { sci_id: sciId, liens }),
+  synchroniser:     (sciId: number, depuis?: string)       => api.post('/pennylane/synchroniser', { sci_id: sciId, depuis }),
 }
 
 export const adminAPI = {
@@ -196,10 +207,26 @@ export const adminAPI = {
     api.get('/admin/audit-logs', { params }),
 }
 
+// Logo d'un client (tenant) : lecture pour ses utilisateurs, écriture superadmin
+export const clientLogosAPI = {
+  get:    (id: number)                 => api.get(`/client-logos/${id}`, { responseType: 'blob' }),
+  put:    (id: number, data: string)   => api.put(`/client-logos/${id}`, { data }),
+  remove: (id: number)                 => api.delete(`/client-logos/${id}`),
+}
+
 export const tenantsAPI = {
   getAll:    ()                        => api.get('/tenants'),
   create:    (data: { name: string; slug: string }) => api.post('/tenants', data),
   update:    (id: number, data: any)   => api.put(`/tenants/${id}`, data),
+}
+
+// Connecteur Claude : interrupteur par client (superadmin) et applications connectées
+export const connecteurAPI = {
+  setMode:          (tenantId: number, mode: 'eteint' | 'cabinet' | 'client') => api.put(`/connecteur/tenants/${tenantId}`, { mode }),
+  connexionsClient: (tenantId: number) => api.get(`/connecteur/tenants/${tenantId}/connexions`),
+  couperClient:     (tenantId: number) => api.delete(`/connecteur/tenants/${tenantId}/connexions`),
+  mesConnexions:    ()                 => api.get('/connecteur/mes-connexions'),
+  couper:           (famille: string)  => api.delete(`/connecteur/mes-connexions/${famille}`),
 }
 
 export const depotGarantieAPI = {
@@ -221,6 +248,8 @@ export const chargesReellesAPI = {
 
 export const reportsAPI = {
   getEtatLocatif: () => api.get('/reports/etat-locatif'),
+  // Immeubles avec position et état locatif, pour la carte 3D de l'accueil
+  getPatrimoine: (sciId?: number) => api.get('/reports/patrimoine', { params: sciId ? { sci_id: sciId } : undefined }),
   getCompteRenduGestion: (params?: any) => api.get('/reports/compte-rendu-gestion', { params }),
   getVacance: () => api.get('/reports/vacance'),
   exportCRG: async (params: {
@@ -248,4 +277,34 @@ export const reportsAPI = {
   },
 }
 
+// Portefeuille Pennylane du cabinet (superadmin) : sociétés, analyse des balances, rattachement à un client
+export const pennylaneCabinetAPI = {
+  getSocietes: (rafraichir?: boolean) =>
+    api.get('/pennylane-cabinet/societes', { params: rafraichir ? { rafraichir: 1 } : undefined }),
+  analyser:    (ids: string[]) => api.post('/pennylane-cabinet/analyser', { ids }),
+  rattacher:   (data: { tenantId?: number; nouveauClientNom?: string; societes: string[] }) =>
+    api.post('/pennylane-cabinet/rattacher', data),
+}
+
+// Base clients du cabinet lue dans akili-pilot (superadmin)
+export const pilotClientsAPI = {
+  getClients:  () => api.get('/pilot-clients'),
+  getSocietes: (clientId: string) => api.get(`/pilot-clients/${encodeURIComponent(clientId)}/societes`),
+  importer:    (clientId: string, societes: string[]) =>
+    api.post(`/pilot-clients/${encodeURIComponent(clientId)}/importer`, { societes }),
+  getAcces:     (clientId: string) => api.get(`/pilot-clients/${encodeURIComponent(clientId)}/acces`),
+  synchroniser: (clientId: string) => api.post(`/pilot-clients/${encodeURIComponent(clientId)}/acces/synchroniser`),
+}
+
+// Biens proposés depuis le cadastre (DGFiP) pour une SCI
+export const cadastreAPI = {
+  propositions: (sciId: number) => api.get('/cadastre/propositions', { params: { sci_id: sciId } }),
+  creer: (sciId: number, refs: string[]) => api.post('/cadastre/creer', { sci_id: sciId, refs }),
+}
+
 export default api
+
+// État locatif lot par lot à une date (onglet « État locatif »)
+export const etatLocatifAPI = {
+  get: (params: { date?: string; sci_id?: number }) => api.get('/reports/etat-locatif', { params }),
+}

@@ -1,5 +1,7 @@
 import { Response } from 'express';
 import ExcelJS from 'exceljs';
+import fs from 'fs';
+import path from 'path';
 import pool from '../config/database';
 import { AuthRequest } from '../middleware/auth.middleware';
 
@@ -29,18 +31,21 @@ export const exportEtatLocatif = async (req: AuthRequest, res: Response) => {
         b.start_date,
         b.end_date,
         b.status        AS bail_status,
-        b.loyer_ht,
-        b.charges_ht,
+        -- Montants ANNUELS : le loyer d'un bail est saisi par échéance (mois, trimestre, an)
+        b.loyer_ht * (CASE b.quittancement_frequency WHEN 'trimestriel' THEN 4 WHEN 'annuel' THEN 1 ELSE 12 END) AS loyer_ht,
+        COALESCE(b.charges_ht, 0) * (CASE b.quittancement_frequency WHEN 'trimestriel' THEN 4 WHEN 'annuel' THEN 1 ELSE 12 END) AS charges_ht,
         b.tva_applicable,
         b.tva_rate,
         b.tva_on_charges,
         b.depot_garantie,
         b.depot_garantie_received_date,
-        CASE
-          WHEN b.tva_applicable
-            THEN ROUND(b.loyer_ht * (1 + b.tva_rate / 100) + b.charges_ht, 2)
-          ELSE b.loyer_ht + b.charges_ht
-        END             AS total_ttc,
+        COALESCE(b.last_indexation_date,
+                 (SELECT MAX(ix.indexation_date) FROM indexations ix WHERE ix.bail_id = b.id)) AS last_indexation_date,
+        b.budget_charges_annuel,
+        b.taxe_fonciere_annuelle,
+        ROUND((b.loyer_ht * (CASE WHEN b.tva_applicable THEN 1 + COALESCE(b.tva_rate, 0) / 100 ELSE 1 END)
+             + COALESCE(b.charges_ht, 0) * (CASE WHEN b.tva_applicable AND b.tva_on_charges THEN 1 + COALESCE(b.tva_rate, 0) / 100 ELSE 1 END))
+             * (CASE b.quittancement_frequency WHEN 'trimestriel' THEN 4 WHEN 'annuel' THEN 1 ELSE 12 END), 2) AS total_ttc,
         CASE
           WHEN loc.type = 'entreprise' THEN loc.company_name
           ELSE CONCAT(loc.first_name, ' ', loc.last_name)
@@ -62,41 +67,52 @@ export const exportEtatLocatif = async (req: AuthRequest, res: Response) => {
 
     const rows = result.rows;
 
-    // ── Créer le workbook ────────────────────────────────────────────────────
+    // ── Classeur à la charte AKILI v1.0 ──────────────────────────────────────
+    // Noir pour le titre et les en-têtes, or en accent (filets), ivoire pour les
+    // sections, Poppins (titres) / Inter (données), couleurs fonctionnelles
+    // réservées au statut, pied de page « AKILI — Expertise comptable ».
     const workbook = new ExcelJS.Workbook();
-    workbook.creator = 'AKILI PROPERTY';
+    workbook.creator = 'AKILI';
     workbook.created = new Date();
 
-    const ws = workbook.addWorksheet('État Locatif', {
-      pageSetup: { paperSize: 9, orientation: 'landscape', fitToPage: true, fitToWidth: 1 }
+    const ws = workbook.addWorksheet('État locatif', {
+      properties: { tabColor: { argb: 'FFAF9500' } },
+      pageSetup: { paperSize: 9, orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0 },
+      headerFooter: { oddFooter: '&L&"Inter"&8&K6B6B6BAKILI — Expertise comptable&R&"Inter"&8&K6B6B6BPage &P / &N' },
     });
 
-    // ── Couleurs ─────────────────────────────────────────────────────────────
-    const C_BLACK  = '0F172A';
-    const C_GOLD   = 'AF9500';
-    const C_HEADER = 'F8FAFC';
-    const C_VACANT = 'FEF9C3';   // jaune pâle
-    const C_ACTIF  = 'F0FDF4';   // vert pâle
-    const C_BORDER = 'E2E8F0';
+    const NOIR = 'FF000000', OR = 'FFAF9500', OR_TEXTE = 'FF756400', IVOIRE = 'FFF8F5EC', OR_50 = 'FFFBF8EC';
+    const ENCRE = 'FF111111', GRIS = 'FF6B6B6B', TRAIT = 'FFE5E5E5', BLANC = 'FFFFFFFF';
+    const fond = (argb: string) => ({ type: 'pattern' as const, pattern: 'solid' as const, fgColor: { argb } });
+    const fin = { style: 'thin' as const, color: { argb: TRAIT } };
+    const bordures = { top: fin, left: fin, right: fin, bottom: fin };
+    const NB_COLS = 24;
+    const derniereCol = 'X';
 
-    // ── Titre ────────────────────────────────────────────────────────────────
-    const d = new Date(refDate);
-    const titre = `ÉTAT LOCATIF AU ${d.toLocaleDateString('fr-FR', { day: '2-digit', month: 'long', year: 'numeric' }).toUpperCase()}`;
-
-    ws.mergeCells('A1:U1');
-    const titleCell = ws.getCell('A1');
+    // ── Bandeau titre : noir, logo officiel à gauche, titre blanc ────────────
+    const d = new Date(`${refDate}T00:00:00`);
+    const titre = `État locatif au ${d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' })}`;
+    ws.mergeCells('A1:B1');
+    ws.mergeCells(`C1:${derniereCol}1`);
+    ws.getRow(1).height = 36;
+    for (let c = 1; c <= NB_COLS; c++) ws.getRow(1).getCell(c).fill = fond(NOIR);
+    const titleCell = ws.getCell('C1');
     titleCell.value = titre;
-    titleCell.font = { name: 'Calibri', bold: true, size: 14, color: { argb: 'FF' + C_BLACK } };
-    titleCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF' + C_BLACK } };
-    titleCell.font = { name: 'Calibri', bold: true, size: 13, color: { argb: 'FFFFFFFF' } };
-    titleCell.alignment = { horizontal: 'center', vertical: 'middle' };
-    ws.getRow(1).height = 30;
+    titleCell.font = { name: 'Poppins', bold: true, size: 14, color: { argb: BLANC } };
+    titleCell.alignment = { horizontal: 'left', vertical: 'middle', indent: 1 };
+    try {
+      const logo = workbook.addImage({
+        buffer: fs.readFileSync(path.join(__dirname, '../../assets/brand/akili-logo-couleur-fond-noir_400px.png')) as any,
+        extension: 'png',
+      });
+      ws.addImage(logo, { tl: { col: 0.15, row: 0.2 }, ext: { width: 120, height: 28.5 } });
+    } catch { /* logo absent : le bandeau reste lisible sans lui */ }
 
-    ws.mergeCells('A2:U2');
+    ws.mergeCells(`A2:${derniereCol}2`);
     const subCell = ws.getCell('A2');
-    subCell.value = `Généré le ${new Date().toLocaleDateString('fr-FR')} — AKILI PROPERTY`;
-    subCell.font = { name: 'Calibri', size: 9, color: { argb: 'FF6B7280' }, italic: true };
-    subCell.alignment = { horizontal: 'center' };
+    subCell.value = `Généré le ${new Date().toLocaleDateString('fr-FR')}`;
+    subCell.font = { name: 'Inter', size: 9, italic: true, color: { argb: GRIS } };
+    subCell.alignment = { horizontal: 'left', vertical: 'middle' };
     ws.getRow(2).height = 18;
 
     ws.addRow([]); // ligne vide
@@ -104,81 +120,87 @@ export const exportEtatLocatif = async (req: AuthRequest, res: Response) => {
     // ── En-têtes colonnes ────────────────────────────────────────────────────
     const headers = [
       { key: 'immeuble',        label: 'Immeuble',        width: 20 },
-      { key: 'adresse',         label: 'Adresse',         width: 22 },
-      { key: 'lot_code',        label: 'Lot',             width: 10 },
-      { key: 'lot_nom',         label: 'Désignation',     width: 18 },
-      { key: 'surface',         label: 'Surface (m²)',    width: 12 },
-      { key: 'etage',           label: 'Étage',           width: 8  },
-      { key: 'type_lot',        label: 'Type',            width: 14 },
+      { key: 'adresse',         label: 'Adresse',         width: 26 },
+      { key: 'lot_code',        label: 'Lot',             width: 12 },
+      { key: 'lot_nom',         label: 'Désignation',     width: 34 },
+      { key: 'surface',         label: 'Surface (m²)',    width: 11 },
+      { key: 'etage',           label: 'Étage',           width: 7  },
+      { key: 'type_lot',        label: 'Type',            width: 12 },
       { key: 'statut',          label: 'Statut',          width: 10 },
-      { key: 'locataire',       label: 'Locataire',       width: 22 },
+      { key: 'locataire',       label: 'Locataire',       width: 24 },
       { key: 'siret',           label: 'SIRET',           width: 16 },
-      { key: 'email',           label: 'Email',           width: 22 },
-      { key: 'type_bail',       label: 'Type bail',       width: 14 },
-      { key: 'bail_code',       label: 'N° Bail',         width: 14 },
-      { key: 'debut_bail',      label: 'Début bail',      width: 12 },
-      { key: 'fin_bail',        label: 'Fin bail',        width: 12 },
-      { key: 'loyer_ht',        label: 'Loyer HT (€)',    width: 12 },
-      { key: 'charges_ht',      label: 'Charges HT (€)',  width: 13 },
+      { key: 'email',           label: 'E-mail',          width: 24 },
+      { key: 'type_bail',       label: 'Type de bail',    width: 13 },
+      { key: 'bail_code',       label: 'N° de bail',      width: 13 },
+      { key: 'debut_bail',      label: 'Début du bail',   width: 12 },
+      { key: 'fin_bail',        label: 'Fin du bail',     width: 12 },
+      { key: 'loyer_ht',        label: 'Loyer HT / an (€)', width: 14 },
+      { key: 'charges_ht',      label: 'Provisions sur charges HT / an (€)', width: 16 },
       { key: 'tva',             label: 'TVA',             width: 8  },
-      { key: 'total_ttc',       label: 'Total TTC (€)',   width: 13 },
-      { key: 'depot_garantie',  label: 'Dépôt garantie (€)', width: 15 },
-      { key: 'dg_date',         label: 'Date réception DG',  width: 15 },
+      { key: 'total_ttc',       label: 'Total TTC / an (€)', width: 14 },
+      { key: 'depot_garantie',  label: 'Dépôt de garantie (€)', width: 14 },
+      { key: 'dg_date',         label: 'Réception du dépôt',    width: 13 },
+      { key: 'derniere_index',  label: 'Dernière indexation',   width: 13 },
+      { key: 'budget_charges',  label: 'Budget charges refacturables / an HT (€)', width: 20 },
+      { key: 'taxe_fonciere',   label: 'Taxe foncière refacturable / an (€)',     width: 19 },
     ];
-
-    // Appliquer largeurs
-    headers.forEach((h, i) => {
-      ws.getColumn(i + 1).width = h.width;
-    });
+    headers.forEach((h, i) => { ws.getColumn(i + 1).width = h.width; });
 
     const headerRow = ws.addRow(headers.map(h => h.label));
-    headerRow.height = 22;
+    headerRow.height = 46;
     headerRow.eachCell(cell => {
-      cell.font = { name: 'Calibri', bold: true, size: 10, color: { argb: 'FF' + C_BLACK } };
-      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF' + C_HEADER } };
-      cell.border = {
-        bottom: { style: 'medium', color: { argb: 'FF' + C_GOLD } },
-        top:    { style: 'thin',   color: { argb: 'FF' + C_BORDER } },
-        left:   { style: 'thin',   color: { argb: 'FF' + C_BORDER } },
-        right:  { style: 'thin',   color: { argb: 'FF' + C_BORDER } },
-      };
+      cell.font = { name: 'Poppins', bold: true, size: 10, color: { argb: BLANC } };
+      cell.fill = fond(NOIR);
+      cell.border = { top: fin, left: fin, right: fin, bottom: { style: 'medium', color: { argb: OR } } };
       cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
     });
 
     // ── Données ──────────────────────────────────────────────────────────────
-    const fmtDate = (d: any) => d ? new Date(d).toLocaleDateString('fr-FR') : '';
+    const fmtDate = (v: any) => v ? new Date(v).toLocaleDateString('fr-FR') : '';
     const fmtNum  = (n: any) => n ? parseFloat(n) : 0;
+    // Montant facultatif : vide si non renseigné (≠ 0 saisi)
+    const fmtOpt = (n: any) => (n === null || n === undefined ? '' : parseFloat(n));
+    const COLS_MONTANT = [16, 17, 19, 20, 23, 24];
+    const COLS_DROITE = [5, 6, ...COLS_MONTANT];
+    const typeBailLabels: Record<string, string> = {
+      commercial: 'Commercial', habitation: 'Habitation', professionnel: 'Professionnel', mixte: 'Mixte',
+    };
 
-    let totalLots = 0, lotsVacants = 0, totalLoyer = 0;
+    let totalLots = 0, lotsVacants = 0, totalLoyer = 0, totalBudget = 0, totalTaxe = 0;
     let lastImmeuble = '';
 
     for (const r of rows) {
       totalLots++;
       const isVacant = !r.bail_code;
       if (isVacant) lotsVacants++;
-      else totalLoyer += fmtNum(r.total_ttc);
-
-      // Séparateur entre immeubles
-      if (r.immeuble_name !== lastImmeuble && lastImmeuble !== '') {
-        const sepRow = ws.addRow([]);
-        sepRow.height = 6;
+      else {
+        totalLoyer += fmtNum(r.total_ttc);
+        totalBudget += fmtNum(r.budget_charges_annuel);
+        totalTaxe += fmtNum(r.taxe_fonciere_annuelle);
       }
-      lastImmeuble = r.immeuble_name;
 
-      const typeBailLabels: Record<string, string> = {
-        commercial: 'Commercial', habitation: 'Habitation',
-        professionnel: 'Professionnel', mixte: 'Mixte',
-      };
+      // Ligne de section par immeuble : ivoire, Poppins, filet or en bas
+      if (r.immeuble_name !== lastImmeuble) {
+        const sec = ws.addRow([r.immeuble_name]);
+        ws.mergeCells(`A${sec.number}:${derniereCol}${sec.number}`);
+        sec.height = 20;
+        const c = sec.getCell(1);
+        c.font = { name: 'Poppins', bold: true, size: 10, color: { argb: NOIR } };
+        c.fill = fond(IVOIRE);
+        c.alignment = { vertical: 'middle' };
+        c.border = { bottom: { style: 'thin', color: { argb: OR } } };
+        lastImmeuble = r.immeuble_name;
+      }
 
       const dataRow = ws.addRow([
         r.immeuble_name,
         [r.immeuble_address, r.immeuble_postal_code, r.immeuble_city].filter(Boolean).join(' '),
         r.lot_code,
         r.lot_name || '',
-        fmtNum(r.surface),
+        fmtNum(r.surface) || '',
         r.floor ?? '',
         r.lot_type || '',
-        isVacant ? 'VACANT' : 'OCCUPÉ',
+        isVacant ? 'Vacant' : 'Occupé',
         r.locataire_nom || '',
         r.locataire_siret || '',
         r.locataire_email || '',
@@ -186,75 +208,56 @@ export const exportEtatLocatif = async (req: AuthRequest, res: Response) => {
         r.bail_code || '',
         fmtDate(r.start_date),
         fmtDate(r.end_date),
-        fmtNum(r.loyer_ht),
-        fmtNum(r.charges_ht),
-        r.tva_applicable ? `${fmtNum(r.tva_rate)}%` : 'Non',
-        fmtNum(r.total_ttc),
-        fmtNum(r.depot_garantie),
+        isVacant ? '' : fmtNum(r.loyer_ht),
+        isVacant ? '' : fmtNum(r.charges_ht),
+        isVacant ? '' : r.tva_applicable ? `${fmtNum(r.tva_rate)} %` : 'Non',
+        isVacant ? '' : fmtNum(r.total_ttc),
+        isVacant ? '' : fmtOpt(r.depot_garantie),
         fmtDate(r.depot_garantie_received_date),
+        fmtDate(r.last_indexation_date),
+        isVacant ? '' : fmtOpt(r.budget_charges_annuel),
+        isVacant ? '' : fmtOpt(r.taxe_fonciere_annuelle),
       ]);
-
       dataRow.height = 18;
-      const bgColor = isVacant ? C_VACANT : C_ACTIF;
 
-      dataRow.eachCell((cell, colNum) => {
-        cell.font = { name: 'Calibri', size: 9 };
-        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF' + bgColor } };
-        cell.border = {
-          top:   { style: 'thin', color: { argb: 'FF' + C_BORDER } },
-          left:  { style: 'thin', color: { argb: 'FF' + C_BORDER } },
-          right: { style: 'thin', color: { argb: 'FF' + C_BORDER } },
-          bottom:{ style: 'thin', color: { argb: 'FF' + C_BORDER } },
-        };
-        cell.alignment = { vertical: 'middle', wrapText: false };
-
-        // Aligner les montants à droite
-        if ([5, 16, 17, 19, 20].includes(colNum)) {
-          cell.alignment = { horizontal: 'right', vertical: 'middle' };
-          if ([16, 17, 19, 20].includes(colNum) && typeof cell.value === 'number' && cell.value > 0) {
-            cell.numFmt = '#,##0.00 €';
-          }
-        }
-        if (colNum === 8) {
-          cell.font = {
-            name: 'Calibri', size: 9, bold: true,
-            color: { argb: isVacant ? 'FF92400E' : 'FF14532D' }
-          };
-          cell.alignment = { horizontal: 'center', vertical: 'middle' };
-        }
-      });
+      for (let col = 1; col <= NB_COLS; col++) {
+        const cell = dataRow.getCell(col);
+        cell.font = { name: 'Inter', size: 10, color: { argb: ENCRE } };
+        cell.border = bordures;
+        cell.alignment = { vertical: 'middle', horizontal: COLS_DROITE.includes(col) ? 'right' : 'left' };
+        if (COLS_MONTANT.includes(col) && typeof cell.value === 'number') cell.numFmt = '#,##0.00 €;-#,##0.00 €';
+        if (col === 5 && typeof cell.value === 'number') cell.numFmt = '#,##0.00';
+      }
+      // Statut : seule cellule colorée, couleurs fonctionnelles de la charte
+      const st = dataRow.getCell(8);
+      st.font = { name: 'Inter', size: 10, bold: true, color: { argb: isVacant ? 'FF6B6B6B' : 'FF2E7D4F' } };
+      st.fill = fond(isVacant ? 'FFF2F2F2' : 'FFE3F1E8');
+      st.alignment = { horizontal: 'center', vertical: 'middle' };
     }
 
-    // ── Ligne totaux ─────────────────────────────────────────────────────────
+    // ── Ligne de total : fond or très clair, gras ────────────────────────────
     ws.addRow([]);
-    const totRow = ws.addRow([
-      `TOTAL : ${totalLots} lots — ${totalLots - lotsVacants} occupés — ${lotsVacants} vacants`,
-      '', '', '', '', '', '', '',
-      '', '', '', '', '', '', '',
-      '', '',
-      'LOYER TTC TOTAL :',
-      totalLoyer,
-      '', '',
-    ]);
+    const totaux: any[] = new Array(NB_COLS).fill('');
+    totaux[0] = `Total : ${totalLots} lots, ${totalLots - lotsVacants} occupés, ${lotsVacants} vacants`;
+    totaux[16] = 'Loyers TTC / an';
+    totaux[18] = totalLoyer;
+    totaux[22] = totalBudget;
+    totaux[23] = totalTaxe;
+    const totRow = ws.addRow(totaux);
     totRow.height = 22;
-    totRow.eachCell(cell => {
-      cell.font = { name: 'Calibri', bold: true, size: 10, color: { argb: 'FFFFFFFF' } };
-      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF' + C_BLACK } };
-      cell.alignment = { vertical: 'middle' };
-    });
-    const lastCell = totRow.getCell(19);
-    lastCell.numFmt = '#,##0.00 €';
-    lastCell.alignment = { horizontal: 'right', vertical: 'middle' };
+    for (let col = 1; col <= NB_COLS; col++) {
+      const cell = totRow.getCell(col);
+      cell.font = { name: 'Inter', bold: true, size: 10, color: { argb: ENCRE } };
+      cell.fill = fond(OR_50);
+      cell.border = { top: { style: 'thin', color: { argb: OR } }, bottom: { style: 'thin', color: { argb: OR } } };
+      cell.alignment = { vertical: 'middle', horizontal: [17, 19, 23, 24].includes(col) ? 'right' : 'left' };
+      if ([19, 23, 24].includes(col)) cell.numFmt = '#,##0.00 €';
+    }
+    totRow.getCell(17).font = { name: 'Inter', bold: true, size: 10, color: { argb: OR_TEXTE } };
+    ws.mergeCells(`A${totRow.number}:P${totRow.number}`);
 
-    ws.mergeCells(`A${totRow.number}:Q${totRow.number}`);
-
-    // Filtre sur 21 colonnes
-    ws.autoFilter = { from: { row: 4, column: 1 }, to: { row: 4, column: 21 } };
-
-    // ── Figer la ligne d'en-tête ─────────────────────────────────────────────
+    ws.autoFilter = { from: { row: 4, column: 1 }, to: { row: 4, column: NB_COLS } };
     ws.views = [{ state: 'frozen', xSplit: 0, ySplit: 4 }];
-
-    // ── Filtre automatique (défini plus bas après merge totaux) ──────────────
 
     // ── Envoyer ──────────────────────────────────────────────────────────────
     const filename = `etat-locatif-${refDate}.xlsx`;

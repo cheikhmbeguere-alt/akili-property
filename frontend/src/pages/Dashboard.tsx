@@ -1,35 +1,22 @@
+import { lazy, Suspense } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
-import { sciAPI, immeublesAPI, lotsAPI, locatairesAPI, bauxAPI, impayesAPI, pennylaneAPI } from '../services/api'
-import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell, Legend } from 'recharts'
+import { sciAPI, immeublesAPI, lotsAPI, locatairesAPI, bauxAPI, impayesAPI, pennylaneAPI, reportsAPI } from '../services/api'
+import type { ImmeubleCarte } from '../components/Patrimoine3D'
+
+// three.js est lourd : la carte 3D se charge à part, après le reste de l'accueil
+const PatrimoineAccueil = lazy(() => import('../components/PatrimoineAccueil'))
+import { BarChart, Bar, XAxis, Tooltip, ResponsiveContainer, PieChart, Pie, Cell, Legend } from 'recharts'
 import { differenceInDays, addMonths } from 'date-fns'
+import { Wallet, Gauge, FileSignature, Users, Building2, CreditCard, AlertTriangle, Receipt, ArrowRight } from 'lucide-react'
+import { useRole } from '../hooks/useRole'
+import { useSci } from '../context/SciContext'
+import { PageHeader, KpiTile, Card, EmptyState, fmtMontant, fmtNombre, fmtPourcent, fmtSurface } from '../components/ui'
 
-const METRIC_THEMES = {
-  1: { card: 'metric-card-1', value: 'metric-value-1', label: 'metric-label-1', icon: 'metric-icon-1' },
-  2: { card: 'metric-card-2', value: 'metric-value-2', label: 'metric-label-2', icon: 'metric-icon-2' },
-  3: { card: 'metric-card-3', value: 'metric-value-3', label: 'metric-label-3', icon: 'metric-icon-3' },
-  4: { card: 'metric-card-4', value: 'metric-value-4', label: 'metric-label-4', icon: 'metric-icon-4' },
-} as const
-
-function MetricCard({ label, value, sub, emoji, theme }: { label: string; value: string; sub?: string; emoji: string; theme: 1|2|3|4 }) {
-  const t = METRIC_THEMES[theme]
-  return (
-    <div className={`rounded-2xl border p-5 ${t.card}`}>
-      <div className="flex items-start justify-between">
-        <div>
-          <p className={`text-xs font-semibold uppercase tracking-wider mb-2 ${t.label}`}>{label}</p>
-          <p className={`text-2xl font-bold ${t.value}`}>{value}</p>
-          {sub && <p className="text-xs mt-1" style={{ color: '#94a3b8' }}>{sub}</p>}
-        </div>
-        <div className={`rounded-xl flex items-center justify-center text-lg ${t.icon}`} style={{ width: '40px', height: '40px', flexShrink: 0 }}>
-          {emoji}
-        </div>
-      </div>
-    </div>
-  )
-}
+const INFOBULLE = { borderRadius: '2px', border: '1px solid #E5E5E5', fontSize: '12px', boxShadow: 'none' }
 
 export default function Dashboard() {
+  const { isAdmin } = useRole()
   const { data: sciList = [] } = useQuery({ queryKey: ['sci'], queryFn: async () => (await sciAPI.getAll()).data })
   const { data: immeubleList = [] } = useQuery({ queryKey: ['immeubles'], queryFn: async () => (await immeublesAPI.getAll()).data })
   const { data: lotList = [] } = useQuery({ queryKey: ['lots'], queryFn: async () => (await lotsAPI.getAll()).data })
@@ -40,6 +27,14 @@ export default function Dashboard() {
     queryFn: async () => (await impayesAPI.getReport()).data,
     staleTime: 60_000,
   })
+  // La carte suit la société choisie dans le menu (toutes par défaut)
+  const { selectedSciId } = useSci()
+  const { data: patrimoine } = useQuery<{ immeubles: ImmeubleCarte[] }>({
+    queryKey: ['patrimoine', selectedSciId],
+    queryFn: async () => (await reportsAPI.getPatrimoine(selectedSciId ?? undefined)).data,
+    staleTime: 5 * 60_000,
+    retry: false,
+  })
   const { data: treasuryData, isLoading: treasuryLoading, error: treasuryError } = useQuery({
     queryKey: ['treasury'],
     queryFn: async () => (await pennylaneAPI.getTreasury()).data,
@@ -49,20 +44,26 @@ export default function Dashboard() {
 
   const bailsActifs = bailList.filter((b: any) => b.status === 'actif')
 
-  // Surface de référence = somme des total_surface des immeubles (surface bâtie réelle)
-  const surfaceImmeuble = immeubleList.reduce((sum: number, imm: any) => sum + parseFloat(imm.total_surface || 0), 0)
-  // Surface allouée en lots = somme des surfaces individuelles des lots
-  const surfaceLots = lotList.reduce((sum: number, lot: any) => sum + parseFloat(lot.surface || 0), 0)
-  // Surface occupée = surface des lots avec bail actif
-  const surfaceLouee = bailsActifs.reduce((sum: number, bail: any) => {
-    const lot = lotList.find((l: any) => l.id === bail.lot_id)
-    return sum + parseFloat(lot?.surface || 0)
+  // Lots loués = lots portant un bail actif
+  const lotsLoues = new Set(bailsActifs.map((b: any) => b.lot_id))
+  const surfaceLot = (l: any) => parseFloat(l?.surface || 0)
+  // Surface louée = surface des lots avec bail actif
+  const surfaceLouee = lotList.filter((l: any) => lotsLoues.has(l.id)).reduce((s: number, l: any) => s + surfaceLot(l), 0)
+  // Surface de référence, immeuble par immeuble : la plus grande des deux
+  // (surface déclarée sur la fiche, somme des lots), pour ne jamais dépasser 100 %
+  const surfaceBase = immeubleList.reduce((sum: number, imm: any) => {
+    const lots = lotList.filter((l: any) => l.immeuble_id === imm.id).reduce((s: number, l: any) => s + surfaceLot(l), 0)
+    return sum + Math.max(parseFloat(imm.total_surface || 0), lots)
   }, 0)
-  // Base de calcul : surface immeuble si renseignée, sinon fallback sur lots
-  const surfaceBase = surfaceImmeuble > 0 ? surfaceImmeuble : surfaceLots
-  const surfaceVacante = surfaceBase - surfaceLouee
-
-  const tauxOccupation = surfaceBase > 0 ? (surfaceLouee / surfaceBase) * 100 : 0
+  const surfaceVacante = Math.max(0, surfaceBase - surfaceLouee)
+  // Lots sans surface (créés depuis le cadastre) : tant qu'il en reste, le taux
+  // se calcule en nombre de lots, sinon il serait faussé
+  const lotsSansSurface = lotList.filter((l: any) => !(surfaceLot(l) > 0)).length
+  const parNombre = lotsSansSurface > 0
+  const nbLotsLoues = lotList.filter((l: any) => lotsLoues.has(l.id)).length
+  const tauxOccupation = parNombre
+    ? (lotList.length ? (nbLotsLoues / lotList.length) * 100 : 0)
+    : (surfaceBase > 0 ? Math.min(100, (surfaceLouee / surfaceBase) * 100) : 0)
 
   const loyerAnnuelTotal = bailsActifs.reduce((sum: number, bail: any) => {
     const loyer = parseFloat(bail.loyer_ht || 0)
@@ -98,30 +99,24 @@ export default function Dashboard() {
               : parseFloat(bail.loyer_ht || 0) / 12
       return sum + m
     }, 0)
-    return { name: immeuble.code, loyer: Math.round(loyer) }
-  }).filter((item: any) => item.loyer > 0)
+    return { name: immeuble.name || immeuble.code, ville: immeuble.city || '', loyer: Math.round(loyer) }
+  }).filter((item: any) => item.loyer > 0).sort((a: any, b: any) => b.loyer - a.loyer)
+  // 10 premiers immeubles, le reste regroupé en une ligne
+  const loyersAffiches = loyerParImmeuble.length > 11
+    ? [...loyerParImmeuble.slice(0, 10), { name: `Autres (${loyerParImmeuble.length - 10} immeubles)`, ville: '', loyer: loyerParImmeuble.slice(10).reduce((s: number, x: any) => s + x.loyer, 0), autres: true }]
+    : loyerParImmeuble
+  const loyerMax = Math.max(1, ...loyersAffiches.map((x: any) => x.loyer))
 
-  // Graphique surface par immeuble : bâti vs lots vs loué
-  const surfaceParImmeuble = immeubleList
-    .filter((imm: any) => parseFloat(imm.total_surface || 0) > 0 || lotList.some((l: any) => l.immeuble_id === imm.id))
-    .map((immeuble: any) => {
-      const lotsImm = lotList.filter((l: any) => l.immeuble_id === immeuble.id)
-      const surfBati = parseFloat(immeuble.total_surface || 0)
-      const surfLots = lotsImm.reduce((s: number, l: any) => s + parseFloat(l.surface || 0), 0)
-      const surfLouee = bailsActifs.reduce((s: number, bail: any) => {
-        const lot = lotsImm.find((l: any) => l.id === bail.lot_id)
-        return s + parseFloat(lot?.surface || 0)
-      }, 0)
-      const base = surfBati > 0 ? surfBati : surfLots
-      return {
-        name: immeuble.code || immeuble.name,
-        'Surface bâtie': Math.round(surfBati) || undefined,
-        'Surface en lots': Math.round(surfLots),
-        'Surface louée': Math.round(surfLouee),
-        tauxOcc: base > 0 ? Math.round((surfLouee / base) * 100) : 0,
-      }
-    })
-    .filter((item: any) => item['Surface en lots'] > 0 || item['Surface bâtie'])
+  // Occupation par immeuble : en lots tant qu'un lot n'a pas de surface, sinon en m²
+  const occupationParImmeuble = immeubleList.map((immeuble: any) => {
+    const lotsImm = lotList.filter((l: any) => l.immeuble_id === immeuble.id)
+    const loues = lotsImm.filter((l: any) => lotsLoues.has(l.id))
+    const enSurface = lotsImm.length > 0 && lotsImm.every((l: any) => surfaceLot(l) > 0)
+    const total = enSurface ? Math.max(parseFloat(immeuble.total_surface || 0), lotsImm.reduce((s: number, l: any) => s + surfaceLot(l), 0)) : lotsImm.length
+    const occupe = enSurface ? loues.reduce((s: number, l: any) => s + surfaceLot(l), 0) : loues.length
+    return { name: immeuble.name || immeuble.code, ville: immeuble.city || '', enSurface, total, occupe,
+      taux: total > 0 ? Math.min(1, occupe / total) : 0, nbLots: lotsImm.length, nbLoues: loues.length }
+  }).filter((x: any) => x.nbLots > 0).sort((a: any, b: any) => a.taux - b.taux || b.nbLots - a.nbLots)
 
   const locataireTypeData = [
     { name: 'Entreprises', value: locataireList.filter((l: any) => l.type === 'entreprise').length },
@@ -139,307 +134,228 @@ export default function Dashboard() {
     .sort((a: any, b: any) => new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime())
     .slice(0, 5)
 
-  const PIE_COLORS = ['#978A47', '#BCAA58']
+  const PIE_COLORS = ['#111111', '#AF9500']
+
+  // Trésorerie : on n'affiche que les sociétés dont les comptes sont lisibles.
+  const treasuryScis: any[] = treasuryData?.scis || []
+  const scisLisibles = treasuryScis.filter((sci: any) => !sci.error)
+  const scisARenouveler = treasuryScis.filter((sci: any) => sci.error).length
+  const tresorerieVisible = !treasuryLoading && !treasuryError && scisLisibles.length > 0
+  const nomLocataire = (bail: any) =>
+    bail.locataire_type === 'entreprise' ? bail.locataire_company_name : `${bail.locataire_first_name} ${bail.locataire_last_name}`
 
   return (
     <div>
-      {/* Header */}
-      <div className="mb-8">
-        <h1 className="text-2xl font-bold" style={{ color: '#0f172a' }}>Tableau de bord</h1>
-        <p className="text-sm mt-1" style={{ color: '#64748b' }}>Vue d'ensemble de votre patrimoine immobilier</p>
+      <PageHeader title="Tableau de bord" subtitle="Vue d'ensemble de votre patrimoine immobilier" />
+
+      {/* Carte 3D du patrimoine : se tait tant qu'aucun immeuble n'est localisé */}
+      {(patrimoine?.immeubles?.length ?? 0) > 0 && (
+        <Suspense fallback={<div className="mb-6 h-[480px] rounded-[4px] bg-black md:h-[540px]" />}>
+          <PatrimoineAccueil key={selectedSciId ?? 'toutes'} immeubles={patrimoine!.immeubles} />
+        </Suspense>
+      )}
+
+      {/* Indicateurs */}
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
+        <KpiTile label="Revenu mensuel HT" icon={Wallet}
+          value={fmtMontant(Math.round(gainMensuelHT), 0)}
+          hint={`Annuel : ${fmtMontant(Math.round(loyerAnnuelTotal), 0)} HT`} />
+        <KpiTile label="Taux d'occupation" icon={Gauge}
+          value={fmtPourcent(tauxOccupation, 1)}
+          hint={parNombre
+            ? `${fmtNombre(nbLotsLoues)} lot${nbLotsLoues > 1 ? 's' : ''} loué${nbLotsLoues > 1 ? 's' : ''} sur ${fmtNombre(lotList.length)} · ${fmtNombre(lotsSansSurface)} surface${lotsSansSurface > 1 ? 's' : ''} à compléter`
+            : `${fmtSurface(surfaceLouee)} loués · ${fmtSurface(surfaceVacante)} vacants`} />
+        <KpiTile label="Baux actifs" icon={FileSignature}
+          value={fmtNombre(bailsActifs.length)}
+          hint={`sur ${lotList.length} lot${lotList.length > 1 ? 's' : ''}`} />
+        <KpiTile label="Locataires" icon={Users}
+          value={fmtNombre(locataireList.length)}
+          hint={`${sciList.length} SCI · ${immeubleList.length} immeuble${immeubleList.length > 1 ? 's' : ''}`} />
       </div>
 
-      {/* KPI Cards — style AKILI */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
-        <MetricCard
-          label="Revenu mensuel HT"
-          value={`${Math.round(gainMensuelHT).toLocaleString('fr-FR')} €`}
-          sub={`Annuel : ${Math.round(loyerAnnuelTotal).toLocaleString('fr-FR')} € HT`}
-          emoji="💰"
-          theme={1}
-        />
-        <MetricCard
-          label="Taux d'occupation"
-          value={`${tauxOccupation.toFixed(1)} %`}
-          sub={`${surfaceLouee.toFixed(0)} m² loués · ${surfaceVacante.toFixed(0)} m² vacants`}
-          emoji="📊"
-          theme={2}
-        />
-        <MetricCard
-          label="Baux actifs"
-          value={String(bailsActifs.length)}
-          sub={`sur ${lotList.length} lot${lotList.length > 1 ? 's' : ''}`}
-          emoji="📋"
-          theme={3}
-        />
-        <MetricCard
-          label="Locataires"
-          value={String(locataireList.length)}
-          sub={`${sciList.length} SCI · ${immeubleList.length} immeuble${immeubleList.length > 1 ? 's' : ''}`}
-          emoji="👥"
-          theme={4}
-        />
-      </div>
-
-      {/* Impayés quick stats */}
+      {/* Impayés */}
       {(impayesData?.kpis?.total_impayes > 0 || impayesData?.kpis?.nb_en_retard > 0) && (
         <Link to="/impayes" className="block mb-6 no-underline">
-          <div className="rounded-2xl border p-4 flex flex-col sm:flex-row items-start sm:items-center gap-4 transition-all hover:shadow-sm"
-            style={{ backgroundColor: '#fff5f5', borderColor: '#fecaca' }}>
-            <span style={{ fontSize: '28px', flexShrink: 0 }}>⚠️</span>
+          <div className="card flex flex-col sm:flex-row items-start sm:items-center gap-3 p-4 transition-colors hover:bg-akili-ivory"
+            style={{ borderLeft: '3px solid #B3261E' }}>
+            <AlertTriangle size={20} strokeWidth={1.5} style={{ color: '#B3261E' }} className="shrink-0" aria-hidden />
             <div className="flex-1 min-w-0">
-              <p className="text-sm font-bold" style={{ color: '#dc2626' }}>
+              <p className="text-sm font-semibold text-neutral-900">
                 {impayesData.kpis.nb_en_retard} locataire{impayesData.kpis.nb_en_retard > 1 ? 's' : ''} en retard de paiement
               </p>
-              <p className="text-xs mt-0.5" style={{ color: '#ef4444' }}>
-                Total impayé :{' '}
-                {parseFloat(impayesData.kpis.total_impayes).toLocaleString('fr-FR', { style: 'currency', currency: 'EUR' })}
+              <p className="text-xs mt-0.5 text-neutral-500">
+                Total impayé : <span className="tabular-nums font-medium" style={{ color: '#B3261E' }}>{fmtMontant(impayesData.kpis.total_impayes)}</span>
               </p>
             </div>
-            <span className="text-xs font-semibold px-3 py-1.5 rounded-lg"
-              style={{ backgroundColor: '#dc2626', color: '#fff', flexShrink: 0 }}>
-              Voir les impayés →
+            <span className="inline-flex items-center gap-1 text-xs font-semibold font-heading" style={{ color: '#756400' }}>
+              Voir les impayés <ArrowRight size={14} strokeWidth={1.5} aria-hidden />
             </span>
           </div>
         </Link>
       )}
 
       {/* Graphiques */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 mb-8">
-        <div className="lg:col-span-2 card p-6">
-          <h3 className="text-sm font-semibold mb-5" style={{ color: '#0f172a' }}>Loyers mensuels par immeuble</h3>
-          {loyerParImmeuble.length > 0 ? (
-            <ResponsiveContainer width="100%" height={200}>
-              <BarChart data={loyerParImmeuble} barSize={28}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" vertical={false} />
-                <XAxis dataKey="name" tick={{ fontSize: 12, fill: '#94a3b8' }} axisLine={false} tickLine={false} />
-                <YAxis tick={{ fontSize: 12, fill: '#94a3b8' }} axisLine={false} tickLine={false} />
-                <Tooltip
-                  formatter={(v: number) => [`${v.toLocaleString('fr-FR')} €`, 'Loyer mensuel']}
-                  contentStyle={{ borderRadius: '10px', border: '1px solid #e2e8f0', fontSize: '12px', boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.05)' }}
-                />
-                <Bar dataKey="loyer" fill="#978A47" radius={[6, 6, 0, 0]} />
-              </BarChart>
-            </ResponsiveContainer>
+      <div className={`grid grid-cols-1 ${locataireTypeData.length > 1 ? 'lg:grid-cols-3' : ''} gap-4 mb-6`}>
+        <Card title="Loyers par immeuble, HT par mois" className={locataireTypeData.length > 1 ? 'lg:col-span-2' : ''}>
+          {loyersAffiches.length > 0 ? (
+            <ul className="space-y-2" aria-label="Loyer mensuel HT par immeuble">
+              {loyersAffiches.map((x: any) => (
+                <li key={x.name} className="grid grid-cols-[minmax(0,14rem)_1fr_auto] items-center gap-3 text-sm"
+                  title={`${x.name}${x.ville ? `, ${x.ville}` : ''} : ${fmtMontant(x.loyer, 0)} HT par mois`}>
+                  <span className="truncate">
+                    <span className={x.autres ? 'text-neutral-500' : 'text-neutral-900'}>{x.name}</span>
+                    {x.ville && <span className="ml-1.5 text-xs text-neutral-500">{x.ville}</span>}
+                  </span>
+                  <span className="h-2.5 rounded-sm bg-neutral-100">
+                    <span className="block h-full rounded-sm" style={{ width: `${Math.max(1.5, (x.loyer / loyerMax) * 100)}%`, backgroundColor: x.autres ? '#A3A3A3' : '#AF9500' }} />
+                  </span>
+                  <span className="w-24 text-right tabular-nums text-neutral-900">{fmtMontant(x.loyer, 0)}</span>
+                </li>
+              ))}
+            </ul>
           ) : (
-            <div className="flex flex-col items-center justify-center h-44">
-              <span style={{ fontSize: '32px' }}>📭</span>
-              <p className="text-sm mt-2" style={{ color: '#94a3b8' }}>Aucun bail actif</p>
-            </div>
+            <EmptyState title="Aucun bail actif" />
           )}
-        </div>
+        </Card>
 
-        <div className="card p-6">
-          <h3 className="text-sm font-semibold mb-5" style={{ color: '#0f172a' }}>Répartition des locataires</h3>
-          {locataireTypeData.length > 0 ? (
+        {/* Répartition : seulement s'il y a au moins deux catégories à comparer */}
+        {locataireTypeData.length > 1 && (
+          <Card title="Répartition des locataires">
             <ResponsiveContainer width="100%" height={200}>
               <PieChart>
                 <Pie data={locataireTypeData} cx="50%" cy="45%" outerRadius={65} dataKey="value" strokeWidth={2} stroke="#fff">
                   {locataireTypeData.map((_, i) => <Cell key={i} fill={PIE_COLORS[i % PIE_COLORS.length]} />)}
                 </Pie>
-                <Tooltip contentStyle={{ borderRadius: '10px', border: '1px solid #e2e8f0', fontSize: '12px' }} />
-                <Legend iconType="circle" iconSize={8} wrapperStyle={{ fontSize: '12px', paddingTop: '8px' }} />
+                <Tooltip contentStyle={INFOBULLE} formatter={(v: number) => fmtNombre(v)} />
+                <Legend iconType="square" iconSize={8} wrapperStyle={{ fontSize: '12px', paddingTop: '8px', color: '#2B2B2B' }} />
               </PieChart>
             </ResponsiveContainer>
-          ) : (
-            <div className="flex flex-col items-center justify-center h-44">
-              <span style={{ fontSize: '32px' }}>👥</span>
-              <p className="text-sm mt-2" style={{ color: '#94a3b8' }}>Aucun locataire</p>
-            </div>
-          )}
-        </div>
+          </Card>
+        )}
       </div>
 
-      {/* Graphique vacance par immeuble */}
-      {surfaceParImmeuble.length > 0 && (
-        <div className="card p-6 mb-8">
-          <div className="flex items-center justify-between mb-1">
-            <h3 className="text-sm font-semibold" style={{ color: '#0f172a' }}>Occupation par immeuble — surface (m²)</h3>
-            <div className="flex items-center gap-4 text-xs" style={{ color: '#64748b' }}>
-              <span className="flex items-center gap-1.5">
-                <span className="inline-block w-3 h-3 rounded-sm" style={{ backgroundColor: '#e2e8f0' }}></span>
-                Surface bâtie
-              </span>
-              <span className="flex items-center gap-1.5">
-                <span className="inline-block w-3 h-3 rounded-sm" style={{ backgroundColor: '#cbd5e1' }}></span>
-                Surface en lots
-              </span>
-              <span className="flex items-center gap-1.5">
-                <span className="inline-block w-3 h-3 rounded-sm" style={{ backgroundColor: '#978A47' }}></span>
-                Surface louée
-              </span>
+      {/* Occupation par immeuble : les plus vacants d'abord */}
+      {occupationParImmeuble.length > 0 && (
+        <Card className="mb-6" title="Occupation par immeuble"
+          actions={
+            <div className="flex flex-wrap items-center gap-4 text-xs text-neutral-500">
+              <span className="flex items-center gap-1.5"><span className="inline-block h-3 w-3 rounded-sm" style={{ backgroundColor: '#AF9500' }} />Loué</span>
+              <span className="flex items-center gap-1.5"><span className="inline-block h-3 w-3 rounded-sm bg-neutral-200" />Vacant</span>
             </div>
-          </div>
-          <p className="text-xs mb-4" style={{ color: '#94a3b8' }}>
-            Base de calcul : surface bâtie immeuble · écart = espaces non alloués en lots
-          </p>
-          <ResponsiveContainer width="100%" height={220}>
-            <BarChart data={surfaceParImmeuble} barCategoryGap="30%" barGap={2}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" vertical={false} />
-              <XAxis dataKey="name" tick={{ fontSize: 12, fill: '#94a3b8' }} axisLine={false} tickLine={false} />
-              <YAxis tick={{ fontSize: 12, fill: '#94a3b8' }} axisLine={false} tickLine={false}
-                tickFormatter={(v: number) => `${v} m²`} />
-              <Tooltip
-                formatter={(v: number, name: string) => [`${v.toLocaleString('fr-FR')} m²`, name]}
-                contentStyle={{ borderRadius: '10px', border: '1px solid #e2e8f0', fontSize: '12px' }}
-                labelFormatter={(label, payload) => {
-                  const taux = payload?.[0]?.payload?.tauxOcc
-                  return `${label}${taux !== undefined ? ` — ${taux}% occupé` : ''}`
-                }}
-              />
-              <Bar dataKey="Surface bâtie" fill="#e2e8f0" radius={[4, 4, 0, 0]} />
-              <Bar dataKey="Surface en lots" fill="#cbd5e1" radius={[4, 4, 0, 0]} />
-              <Bar dataKey="Surface louée" fill="#978A47" radius={[4, 4, 0, 0]} />
-            </BarChart>
-          </ResponsiveContainer>
-        </div>
+          }>
+          <ul className="space-y-2" aria-label="Occupation par immeuble">
+            {occupationParImmeuble.slice(0, 15).map((x: any) => {
+              const detail = x.enSurface ? `${fmtSurface(x.occupe)} sur ${fmtSurface(x.total)}` : `${x.nbLoues} lot${x.nbLoues > 1 ? 's' : ''} sur ${x.nbLots}`
+              return (
+                <li key={x.name + x.ville} className="grid grid-cols-[minmax(0,14rem)_1fr_auto] items-center gap-3 text-sm"
+                  title={`${x.name} : ${fmtPourcent(x.taux * 100, 0)} occupé (${detail})`}>
+                  <span className="truncate">
+                    <span className="text-neutral-900">{x.name}</span>
+                    {x.ville && <span className="ml-1.5 text-xs text-neutral-500">{x.ville}</span>}
+                  </span>
+                  <span className="flex h-2.5 overflow-hidden rounded-sm bg-neutral-200">
+                    {x.taux > 0 && <span className="block h-full" style={{ width: `${x.taux * 100}%`, backgroundColor: '#AF9500' }} />}
+                  </span>
+                  <span className="w-44 whitespace-nowrap text-right tabular-nums text-neutral-700">{detail}</span>
+                </li>
+              )
+            })}
+          </ul>
+          {occupationParImmeuble.length > 15 && (
+            <p className="mt-3 text-xs text-neutral-500">{occupationParImmeuble.length - 15} autre(s) immeuble(s) entièrement loué(s) ou plus occupé(s).</p>
+          )}
+        </Card>
       )}
 
       {/* Alertes + Derniers baux */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 mb-8">
-        {/* Alertes */}
-        <div className="card p-6">
-          <div className="flex items-center justify-between mb-4">
-            <h3 className="text-sm font-semibold" style={{ color: '#0f172a' }}>Alertes</h3>
-            {bailsExpiringSoon.length > 0 && (
-              <span className="text-xs px-2 py-1 rounded-full font-medium" style={{ backgroundColor: '#fed7aa', color: '#c2410c' }}>
-                {bailsExpiringSoon.length} bail{bailsExpiringSoon.length > 1 ? 's' : ''}
-              </span>
-            )}
-          </div>
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 mb-6 items-start">
+        <Card title="Alertes"
+          actions={bailsExpiringSoon.length > 0 ? (
+            <span className="badge-vacant">{bailsExpiringSoon.length} bail{bailsExpiringSoon.length > 1 ? 's' : ''}</span>
+          ) : undefined}>
           {bailsExpiringSoon.length > 0 ? (
-            <div className="space-y-2">
+            <ul className="divide-y divide-neutral-200 border-t border-neutral-200">
               {bailsExpiringSoon.map((bail: any) => (
-                <div key={bail.id} className="flex items-start p-3 rounded-xl" style={{ backgroundColor: '#fff7ed', border: '1px solid #fed7aa' }}>
-                  <div>
-                    <p className="text-sm font-medium" style={{ color: '#0f172a' }}>
-                      {bail.code} · {differenceInDays(new Date(bail.end_date), today)}j restants
-                    </p>
-                    <p className="text-xs mt-0.5" style={{ color: '#94a3b8' }}>
-                      {bail.locataire_type === 'entreprise' ? bail.locataire_company_name : `${bail.locataire_first_name} ${bail.locataire_last_name}`}
-                    </p>
+                <li key={bail.id} className="flex items-center justify-between gap-3 py-2.5">
+                  <div className="min-w-0">
+                    <p className="text-sm font-medium text-neutral-900">{bail.code}</p>
+                    <p className="text-xs mt-0.5 text-neutral-500 truncate">{nomLocataire(bail)}</p>
                   </div>
-                </div>
+                  <span className="badge-vacant tabular-nums">{differenceInDays(new Date(bail.end_date), today)} j restants</span>
+                </li>
               ))}
-            </div>
+            </ul>
           ) : (
-            <div className="flex flex-col items-center justify-center py-8">
-              <span style={{ fontSize: '32px' }}>✅</span>
-              <p className="text-sm mt-2" style={{ color: '#94a3b8' }}>Aucune alerte</p>
-            </div>
+            <p className="text-sm text-neutral-500">Aucune échéance de bail dans les trois prochains mois.</p>
           )}
-        </div>
+        </Card>
 
-        {/* Derniers baux */}
-        <div className="card p-6">
-          <h3 className="text-sm font-semibold mb-4" style={{ color: '#0f172a' }}>Derniers baux</h3>
+        <Card title="Derniers baux">
           {derniersBaux.length > 0 ? (
-            <div className="space-y-2">
+            <ul className="divide-y divide-neutral-200 border-t border-neutral-200">
               {derniersBaux.map((bail: any) => (
-                <div key={bail.id} className="flex items-center justify-between p-3 rounded-xl" style={{ backgroundColor: '#f8fafc' }}>
-                  <div>
-                    <p className="text-sm font-semibold" style={{ color: '#0f172a' }}>{bail.code}</p>
-                    <p className="text-xs mt-0.5" style={{ color: '#94a3b8' }}>
-                      {bail.lot_code} · {bail.locataire_type === 'entreprise' ? bail.locataire_company_name : `${bail.locataire_first_name} ${bail.locataire_last_name}`}
-                    </p>
+                <li key={bail.id} className="flex items-center justify-between gap-3 py-2.5">
+                  <div className="min-w-0">
+                    <p className="text-sm font-medium text-neutral-900">{bail.code}</p>
+                    <p className="text-xs mt-0.5 text-neutral-500 truncate">{bail.lot_code} · {nomLocataire(bail)}</p>
                   </div>
                   {bail.status === 'actif'
                     ? <span className="badge-actif">Actif</span>
                     : <span className="badge-termine">{bail.status}</span>}
-                </div>
+                </li>
               ))}
-            </div>
+            </ul>
           ) : (
-            <div className="flex flex-col items-center justify-center py-8">
-              <span style={{ fontSize: '32px' }}>📭</span>
-              <p className="text-sm mt-2" style={{ color: '#94a3b8' }}>Aucun bail créé</p>
-            </div>
+            <p className="text-sm text-neutral-500">Aucun bail créé.</p>
           )}
-        </div>
+        </Card>
       </div>
 
-      {/* ── Trésorerie Pennylane ── */}
-      <div className="card p-6 mb-6">
-        <div className="flex items-center justify-between mb-4">
-          <div className="flex items-center gap-2">
-            <span style={{ fontSize: '18px' }}>🏦</span>
-            <h3 className="text-sm font-semibold" style={{ color: '#0f172a' }}>Trésorerie en direct</h3>
-            <span className="text-xs px-2 py-0.5 rounded-full font-medium" style={{ backgroundColor: '#f0fdf4', color: '#16a34a' }}>Pennylane</span>
-          </div>
-          {!treasuryLoading && !treasuryError && (
+      {/* Trésorerie Pennylane : seulement si au moins une société a des comptes lisibles */}
+      {tresorerieVisible && (
+        <Card className="mb-6" title="Trésorerie en direct"
+          actions={
             <div className="text-right">
-              <div className="text-xs font-medium" style={{ color: '#9ca3af' }}>Total consolidé</div>
-              <div className="text-xl font-bold" style={{ color: (treasuryData?.grand_total || 0) >= 0 ? '#16a34a' : '#dc2626' }}>
-                {(treasuryData?.grand_total || 0).toLocaleString('fr-FR', { minimumFractionDigits: 2 })} €
+              <div className="text-[11px] font-semibold uppercase font-heading text-neutral-500" style={{ letterSpacing: '0.08em' }}>Total consolidé</div>
+              <div className="text-xl font-semibold font-heading tabular-nums" style={{ color: (treasuryData?.grand_total || 0) >= 0 ? '#111111' : '#B3261E' }}>
+                {fmtMontant(treasuryData?.grand_total || 0)}
               </div>
             </div>
-          )}
-        </div>
-
-        {treasuryLoading && (
-          <div className="flex items-center gap-2 py-4" style={{ color: '#9ca3af' }}>
-            <div className="animate-spin w-4 h-4 border-2 border-current border-t-transparent rounded-full" />
-            <span className="text-sm">Connexion à Pennylane…</span>
-          </div>
-        )}
-
-        {treasuryError && (
-          <div className="text-sm rounded-lg p-3" style={{ backgroundColor: '#fff5f5', color: '#dc2626' }}>
-            Impossible de récupérer les données Pennylane. Vérifiez les tokens dans les paramètres.
-          </div>
-        )}
-
-        {!treasuryLoading && !treasuryError && treasuryData && (
+          }>
           <div className="space-y-3">
-            {(treasuryData.scis || []).map((sci: any) => (
+            {scisLisibles.map((sci: any) => (
               <div key={sci.sci_id}>
-                {/* Ligne SCI */}
-                <div className="flex items-center justify-between py-2 border-b" style={{ borderColor: '#f3f4f6' }}>
-                  <div className="flex items-center gap-2">
-                    <span className="text-xs font-semibold px-2 py-0.5 rounded" style={{ backgroundColor: '#F5F0DC', color: '#978A47' }}>
-                      {sci.sci_name}
-                    </span>
-                    {sci.error && (
-                      <span className="text-xs" style={{ color: '#f59e0b' }}>
-                        ⚠️ {sci.error === 'Scope manquant (HTTP 403)' ? 'Token à renouveler (scope bank_accounts manquant)' : sci.error}
-                      </span>
-                    )}
-                  </div>
-                  {!sci.error && (
-                    <span className="text-sm font-bold" style={{ color: sci.total_balance >= 0 ? '#16a34a' : '#dc2626' }}>
-                      {(sci.total_balance || 0).toLocaleString('fr-FR', { minimumFractionDigits: 2 })} €
-                    </span>
-                  )}
+                <div className="flex items-center justify-between py-2 border-b border-neutral-200">
+                  <span className="text-sm font-medium text-neutral-900">{sci.sci_name}</span>
+                  <span className="text-sm font-semibold tabular-nums" style={{ color: sci.total_balance >= 0 ? '#111111' : '#B3261E' }}>
+                    {fmtMontant(sci.total_balance || 0)}
+                  </span>
                 </div>
-
-                {/* Comptes de la SCI */}
                 {(sci.accounts || []).map((acc: any) => (
-                  <div key={acc.id} className="flex items-center justify-between px-3 py-1.5" style={{ backgroundColor: '#fafaf9' }}>
-                    <div className="text-xs" style={{ color: '#6b7280' }}>
+                  <div key={acc.id} className="flex items-center justify-between px-3 py-1.5 border-b border-neutral-200">
+                    <div className="text-xs text-neutral-500">
                       {acc.name}
-                      {acc.iban && <span className="ml-2 font-mono" style={{ color: '#9ca3af' }}>{acc.iban.slice(-4).padStart(acc.iban.length, '•').slice(-12)}</span>}
+                      {acc.iban && <span className="ml-2 font-mono">{acc.iban.slice(-4).padStart(acc.iban.length, '•').slice(-12)}</span>}
                     </div>
-                    <span className="text-xs font-semibold" style={{ color: acc.balance >= 0 ? '#374151' : '#dc2626' }}>
-                      {acc.balance.toLocaleString('fr-FR', { minimumFractionDigits: 2 })} €
+                    <span className="text-xs font-medium tabular-nums" style={{ color: acc.balance >= 0 ? '#2B2B2B' : '#B3261E' }}>
+                      {fmtMontant(acc.balance)}
                     </span>
                   </div>
                 ))}
-
-                {/* Mini graphe flux mensuel */}
                 {(sci.monthly_flow || []).length > 0 && (
                   <div className="mt-2 mb-3" style={{ height: '60px' }}>
                     <ResponsiveContainer width="100%" height="100%">
                       <BarChart data={sci.monthly_flow} barGap={2} barCategoryGap="20%">
-                        <XAxis dataKey="month" tick={{ fontSize: 9, fill: '#9ca3af' }} tickLine={false} axisLine={false} />
+                        <XAxis dataKey="month" tick={{ fontSize: 9, fill: '#6B6B6B' }} tickLine={false} axisLine={false} />
                         <Tooltip
                           formatter={(val: any, name: string) => [
-                            `${parseFloat(val).toLocaleString('fr-FR', { minimumFractionDigits: 2 })} €`,
+                            fmtMontant(parseFloat(val)),
                             name === 'income' ? 'Encaissements' : 'Dépenses',
                           ]}
-                          contentStyle={{ fontSize: '11px', borderRadius: '8px', border: '1px solid #e5e7eb' }}
+                          contentStyle={INFOBULLE}
                         />
-                        <Bar dataKey="income"   fill="#86efac" radius={[2,2,0,0]} />
-                        <Bar dataKey="expenses" fill="#fca5a5" radius={[2,2,0,0]} />
+                        <Bar dataKey="income"   fill="#111111" radius={[2,2,0,0]} />
+                        <Bar dataKey="expenses" fill="#CFCFCF" radius={[2,2,0,0]} />
                       </BarChart>
                     </ResponsiveContainer>
                   </div>
@@ -447,31 +363,33 @@ export default function Dashboard() {
               </div>
             ))}
           </div>
-        )}
-      </div>
+        </Card>
+      )}
+      {isAdmin && !treasuryLoading && (treasuryError || scisARenouveler > 0) && (
+        <p className="text-xs text-neutral-500 mb-6">
+          {treasuryError
+            ? 'Trésorerie : connexion Pennylane indisponible.'
+            : `Trésorerie : connexion Pennylane à renouveler pour ${scisARenouveler} société${scisARenouveler > 1 ? 's' : ''}.`}
+        </p>
+      )}
 
       {/* Accès rapides */}
-      <div className="card p-6">
-        <h3 className="text-sm font-semibold mb-4" style={{ color: '#0f172a' }}>Accès rapides</h3>
+      <Card title="Accès rapides">
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
           {[
-            { label: 'État locatif',    path: '/etat-locatif',         emoji: '🏢', color: '#F5F0DC' },
-            { label: 'Encaissements',   path: '/encaissements',         emoji: '💳', color: '#F5F0DC' },
-            { label: 'Impayés',         path: '/impayes',               emoji: '⚠️', color: '#fff5f5' },
-            { label: 'Compte rendu',    path: '/compte-rendu-gestion',  emoji: '🧾', color: '#F5F0DC' },
-          ].map((a) => (
-            <Link
-              key={a.label}
-              to={a.path}
-              className="flex flex-col items-center justify-center p-4 rounded-xl border-2 border-dashed transition-all duration-150 hover:border-solid"
-              style={{ borderColor: '#e2e8f0', backgroundColor: a.color }}
-            >
-              <span style={{ fontSize: '22px', marginBottom: '6px' }}>{a.emoji}</span>
-              <span className="text-xs font-medium text-center" style={{ color: '#334155' }}>{a.label}</span>
+            { label: 'État locatif',    path: '/etat-locatif',         icon: Building2 },
+            { label: 'Encaissements',   path: '/encaissements',        icon: CreditCard },
+            { label: 'Impayés',         path: '/impayes',              icon: AlertTriangle },
+            { label: 'Compte rendu',    path: '/compte-rendu-gestion', icon: Receipt },
+          ].map(({ label, path, icon: Icon }) => (
+            <Link key={label} to={path}
+              className="flex items-center gap-3 px-4 py-3 border border-neutral-200 rounded-sm no-underline text-sm font-medium text-neutral-900 transition-colors hover:border-akili-gold hover:bg-akili-ivory">
+              <Icon size={18} strokeWidth={1.5} className="text-neutral-700" aria-hidden />
+              {label}
             </Link>
           ))}
         </div>
-      </div>
+      </Card>
     </div>
   )
 }

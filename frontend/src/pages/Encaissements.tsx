@@ -6,6 +6,12 @@ import EncaissementList from '../components/EncaissementList'
 import EncaissementForm from '../components/EncaissementForm'
 import Protect from '../components/Protect'
 import PennylaneGuide from '../components/PennylaneGuide'
+import LiensPennylane from '../components/LiensPennylane'
+import {
+  List, Clock, PenLine, Upload, Landmark, FileSpreadsheet, RefreshCw, HelpCircle, ArrowLeft, ArrowRight,
+  Link2, Download, FileText, Plus, AlertTriangle, type LucideIcon,
+} from 'lucide-react'
+import { PageHeader, KpiTile, EmptyState, Spinner, fmtMontant, fmtNombre, fmtDate } from '../components/ui'
 
 type Tab = 'liste' | 'a-encaisser' | 'saisie' | 'import' | 'pennylane' | 'fec'
 
@@ -23,7 +29,12 @@ interface ImportResult {
 }
 
 // ─── Onglet Pennylane ─────────────────────────────────────────────────────────
+const RAISONS: Record<string, string> = { client_pennylane: 'client Pennylane', regle: 'déjà rattaché', nom_client: 'nom du client Pennylane' }
+
 function PennylaneTab({ onImported }: { onImported: () => void }) {
+  const [showLiens, setShowLiens] = useState(false)
+  const [synchro, setSynchro] = useState(false)
+  const [bilanSynchro, setBilanSynchro] = useState<string | null>(null)
   const [selectedSciId, setSelectedSciId] = useState<number | null>(null)
   const [showGuide, setShowGuide] = useState(false)
   const [token, setToken] = useState('')
@@ -59,7 +70,7 @@ function PennylaneTab({ onImported }: { onImported: () => void }) {
     const loc = b.locataire_type === 'entreprise'
       ? b.locataire_company || b.locataire_last_name
       : [b.locataire_first_name, b.locataire_last_name].filter(Boolean).join(' ')
-    return `${b.code} — ${loc} (${parseFloat(b.loyer_ht).toLocaleString('fr-FR', { style: 'currency', currency: 'EUR' })})`
+    return `${b.code} — ${loc} (${fmtMontant(parseFloat(b.loyer_ht))})`
   }
 
   const loadTransactions = async (cur?: string) => {
@@ -96,7 +107,7 @@ function PennylaneTab({ onImported }: { onImported: () => void }) {
   const handleDisconnect = async () => {
     if (!selectedSciId) return
     await pennylaneAPI.deleteToken(selectedSciId)
-    toast('Déconnecté de Pennylane', { icon: 'ℹ️' })
+    toast('Déconnecté de Pennylane')
     refetchStatus()
     setTransactions([])
   }
@@ -116,7 +127,7 @@ function PennylaneTab({ onImported }: { onImported: () => void }) {
         periode_mois:  periodeMap[tx.id]?.mois  ? parseInt(periodeMap[tx.id].mois)  : d.getMonth() + 1,
         periode_annee: periodeMap[tx.id]?.annee ? parseInt(periodeMap[tx.id].annee) : d.getFullYear(),
       })
-      toast.success(`Encaissement créé — ${tx.amount.toLocaleString('fr-FR', { style: 'currency', currency: 'EUR' })}`)
+      toast.success(`Encaissement créé — ${fmtMontant(tx.amount)}`)
       setTransactions(prev => prev.filter(t => t.id !== tx.id))
       onImported()
     } catch (err: any) {
@@ -173,7 +184,7 @@ function PennylaneTab({ onImported }: { onImported: () => void }) {
     if (status?.configured) loadTransactions(undefined)
   }, [status?.configured, selectedSciId])
 
-  const formatEur = (v: number) => v.toLocaleString('fr-FR', { style: 'currency', currency: 'EUR' })
+  const formatEur = (v: number) => fmtMontant(v)
 
   // ── Sélecteur de SCI ──
   if (!selectedSciId) {
@@ -181,28 +192,26 @@ function PennylaneTab({ onImported }: { onImported: () => void }) {
       <div className="max-w-lg space-y-5">
         {showGuide && <PennylaneGuide onClose={() => setShowGuide(false)} />}
         <div className="flex items-start justify-between gap-3">
-          <div className="rounded-xl border p-5 flex-1" style={{ backgroundColor: '#F5F0DC', borderColor: '#E8DFC0' }}>
-            <p className="text-sm font-semibold mb-1" style={{ color: '#978A47' }}>🏦 Synchronisation Pennylane</p>
-          <p className="text-xs leading-relaxed" style={{ color: '#6b7280' }}>
+          <div className="border p-5 flex-1 rounded" style={{ backgroundColor: '#F8F5EC', borderColor: '#E5E5E5' }}>
+            <p className="text-sm font-semibold mb-1 font-heading" style={{ color: '#111111' }}>Synchronisation Pennylane</p>
+          <p className="text-xs leading-relaxed" style={{ color: '#6B6B6B' }}>
             Chaque société dispose de son propre workspace Pennylane et donc de son propre token API.
             Sélectionnez la société pour laquelle vous souhaitez importer des transactions.
           </p>
           </div>
           <button onClick={() => setShowGuide(true)}
             title="Guide de connexion"
-            className="shrink-0 w-9 h-9 rounded-full border flex items-center justify-center text-sm font-bold"
-            style={{ borderColor: '#978A47', color: '#978A47', backgroundColor: 'white' }}>
-            ?
+            className="btn-ghost shrink-0 w-9 h-9 justify-center !p-0">
+            <HelpCircle size={18} strokeWidth={1.5} aria-hidden />
           </button>
         </div>
         <div>
-          <label className="block text-xs font-semibold mb-1.5" style={{ color: '#374151' }}>
+          <label className="block text-xs font-semibold mb-1.5" style={{ color: '#2B2B2B' }}>
             Société (SCI)
           </label>
           <select
             onChange={e => { setSelectedSciId(Number(e.target.value)); setTransactions([]); setCursorHistory([]) }}
-            className="w-full border rounded-lg px-3 py-2 text-sm outline-none focus:border-stone-400"
-            style={{ borderColor: '#e2e8f0', color: '#1a1a1a' }}>
+            className="input-field">
             <option value="">— Sélectionner une SCI —</option>
             {sciList.map((s: any) => (
               <option key={s.id} value={s.id}>{s.name}</option>
@@ -220,28 +229,26 @@ function PennylaneTab({ onImported }: { onImported: () => void }) {
         {showGuide && <PennylaneGuide onClose={() => setShowGuide(false)} />}
         <div className="flex items-center justify-between">
           <button onClick={() => { setSelectedSciId(null); setTransactions([]) }}
-            className="text-xs font-medium" style={{ color: '#978A47' }}>← Changer de société</button>
+            className="link-gold inline-flex items-center gap-1 text-xs"><ArrowLeft size={14} strokeWidth={1.5} aria-hidden /> Changer de société</button>
           <button onClick={() => setShowGuide(true)}
-            className="text-xs font-medium flex items-center gap-1" style={{ color: '#6b7280' }}>
-            ❓ Guide de connexion
+            className="btn-ghost text-xs">
+            <HelpCircle size={14} strokeWidth={1.5} aria-hidden /> Guide de connexion
           </button>
         </div>
-        <div className="rounded-xl border p-5" style={{ backgroundColor: '#fee2e2', borderColor: '#fecaca' }}>
-          <p className="text-sm font-semibold mb-1" style={{ color: '#dc2626' }}>⚠️ Token invalide ou expiré</p>
-          <p className="text-xs leading-relaxed" style={{ color: '#6b7280' }}>
+        <div className="rounded p-5" style={{ backgroundColor: '#F8E3E1' }}>
+          <p className="inline-flex items-center gap-1.5 text-sm font-semibold mb-1" style={{ color: '#B3261E' }}><AlertTriangle size={16} strokeWidth={1.5} aria-hidden /> Token invalide ou expiré</p>
+          <p className="text-xs leading-relaxed" style={{ color: '#6B6B6B' }}>
             Le token Pennylane enregistré pour cette SCI n'est plus valide. Générez-en un nouveau dans Pennylane → Paramètres → API.
           </p>
         </div>
         <div>
-          <label className="block text-xs font-semibold mb-1.5" style={{ color: '#374151' }}>Nouveau token API</label>
+          <label className="block text-xs font-semibold mb-1.5" style={{ color: '#2B2B2B' }}>Nouveau token API</label>
           <input type="password" value={token} onChange={e => setToken(e.target.value)}
-            placeholder="eyJ..." className="w-full border rounded-lg px-3 py-2 text-sm font-mono outline-none"
-            style={{ borderColor: '#e2e8f0' }} />
+            placeholder="eyJ..." className="input-field font-mono" />
         </div>
         <button onClick={handleSaveToken} disabled={saving || !token.trim()}
-          className="w-full py-2.5 rounded-lg text-sm font-semibold text-white disabled:opacity-40"
-          style={{ backgroundColor: '#978A47' }}>
-          {saving ? '⏳ Vérification…' : '🔗 Enregistrer le nouveau token'}
+          className="btn-secondary w-full">
+          {saving ? 'Vérification…' : <><Link2 size={16} strokeWidth={1.5} aria-hidden /> Enregistrer le nouveau token</>}
         </button>
       </div>
     )
@@ -252,20 +259,20 @@ function PennylaneTab({ onImported }: { onImported: () => void }) {
     return (
       <div className="max-w-lg space-y-5">
         <button onClick={() => { setSelectedSciId(null); setTransactions([]) }}
-          className="text-xs font-medium flex items-center gap-1" style={{ color: '#978A47' }}>
-          ← Changer de société
+          className="link-gold inline-flex items-center gap-1 text-xs">
+          <ArrowLeft size={14} strokeWidth={1.5} aria-hidden /> Changer de société
         </button>
-        <div className="rounded-xl border p-5" style={{ backgroundColor: '#F5F0DC', borderColor: '#E8DFC0' }}>
-          <p className="text-sm font-semibold mb-1" style={{ color: '#978A47' }}>
-            🔗 Connexion Pennylane — {status?.sci_name || sciList.find((s: any) => s.id === selectedSciId)?.name}
+        <div className="border p-5 rounded" style={{ backgroundColor: '#F8F5EC', borderColor: '#E5E5E5' }}>
+          <p className="text-sm font-semibold mb-1 font-heading" style={{ color: '#111111' }}>
+            Connexion Pennylane — {status?.sci_name || sciList.find((s: any) => s.id === selectedSciId)?.name}
           </p>
-          <p className="text-xs leading-relaxed" style={{ color: '#6b7280' }}>
+          <p className="text-xs leading-relaxed" style={{ color: '#6B6B6B' }}>
             Collez le token API du workspace Pennylane de cette société.
             Retrouvez-le dans Pennylane → Paramètres → API.
           </p>
         </div>
         <div>
-          <label className="block text-xs font-semibold mb-1.5" style={{ color: '#374151' }}>
+          <label className="block text-xs font-semibold mb-1.5" style={{ color: '#2B2B2B' }}>
             Token API Pennylane
           </label>
           <input
@@ -273,16 +280,14 @@ function PennylaneTab({ onImported }: { onImported: () => void }) {
             value={token}
             onChange={e => setToken(e.target.value)}
             placeholder="eyJ..."
-            className="w-full border rounded-lg px-3 py-2 text-sm font-mono outline-none focus:border-stone-400"
-            style={{ borderColor: '#e2e8f0' }}
+            className="input-field font-mono"
           />
         </div>
         <button
           onClick={handleSaveToken}
           disabled={saving || !token.trim()}
-          className="w-full py-2.5 rounded-lg text-sm font-semibold text-white disabled:opacity-40"
-          style={{ backgroundColor: '#978A47' }}>
-          {saving ? '⏳ Vérification…' : '🔗 Connecter Pennylane'}
+          className="btn-secondary w-full">
+          {saving ? 'Vérification…' : <><Link2 size={16} strokeWidth={1.5} aria-hidden /> Connecter Pennylane</>}
         </button>
       </div>
     )
@@ -295,40 +300,62 @@ function PennylaneTab({ onImported }: { onImported: () => void }) {
       <div className="space-y-2">
         <div className="flex items-center justify-between gap-2 flex-wrap">
           <div className="flex items-center gap-2 flex-wrap">
-            <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg" style={{ backgroundColor: '#dcfce7' }}>
-              <div className="w-2 h-2 rounded-full bg-green-500" />
-              <span className="text-xs font-semibold" style={{ color: '#16a34a' }}>
-                Pennylane — {status.sci_name}
+            <div className="flex items-center gap-2 px-3 py-1.5 rounded-sm" style={{ backgroundColor: '#E3F1E8' }}>
+              <div className="w-2 h-2 rounded-full" style={{ backgroundColor: '#2E7D4F' }} />
+              <span className="text-xs font-semibold" style={{ color: '#2E7D4F' }}>
+                Pennylane — {status.sci_name}{status.mode === 'cabinet' ? ' (via le cabinet)' : ''}
               </span>
             </div>
             <button onClick={() => { setSelectedSciId(null); setTransactions([]); setCursorHistory([]) }}
-              className="text-xs font-medium" style={{ color: '#9ca3af' }}>
+              className="btn-ghost text-xs">
               Changer
             </button>
           </div>
           <div className="flex items-center gap-2">
+            <Protect minRole="editor">
+              <button onClick={() => setShowLiens(true)} className="btn-ghost text-xs">Baux et clients Pennylane</button>
+              <button onClick={async () => {
+                setSynchro(true); setBilanSynchro(null)
+                try {
+                  const r = await pennylaneAPI.synchroniser(selectedSciId)
+                  setBilanSynchro(r.data.importes
+                    ? `${r.data.importes} encaissement(s) rattaché(s) et importé(s) (${fmtMontant(r.data.montant)}) depuis le ${fmtDate(r.data.depuis)}.${r.data.a_verifier ? ` ${r.data.a_verifier} restent à vérifier ci-dessous.` : ''}`
+                    : `Aucun nouvel encaissement rattaché depuis le ${fmtDate(r.data.depuis)}.${r.data.a_verifier ? ` ${r.data.a_verifier} restent à vérifier ci-dessous.` : ''}`)
+                  if (r.data.importes) onImported()
+                  loadTransactions(cursor)
+                } catch (e: any) { toast.error(e?.response?.data?.error || 'Synchronisation impossible') }
+                finally { setSynchro(false) }
+              }} disabled={synchro} className="btn-secondary !py-1.5 text-xs">
+                {synchro ? 'Import…' : 'Importer les encaissements rattachés'}
+              </button>
+            </Protect>
             <button onClick={() => loadTransactions(cursor)}
-              className="px-2.5 py-1.5 text-xs font-medium rounded-lg border"
-              style={{ borderColor: '#e2e8f0', color: '#6b7280' }}>
-              🔄
+              className="btn-ghost" title="Actualiser" aria-label="Actualiser">
+              <RefreshCw size={16} strokeWidth={1.5} aria-hidden />
             </button>
-            <button onClick={handleDisconnect}
-              className="px-2.5 py-1.5 text-xs font-medium rounded-lg border"
-              style={{ borderColor: '#fecaca', color: '#dc2626' }}>
-              Déconnecter
-            </button>
+            {status.mode !== 'cabinet' && (
+              <button onClick={handleDisconnect}
+                className="btn-danger text-xs px-2">
+                Déconnecter
+              </button>
+            )}
           </div>
         </div>
+        {bilanSynchro && (
+          <div className="rounded-[2px] border-l-4 px-4 py-2 text-sm" style={{ borderColor: '#2E7D4F', backgroundColor: '#E3F1E8', color: '#111111' }}>{bilanSynchro}</div>
+        )}
+        {showLiens && (
+          <LiensPennylane sciId={selectedSciId} sciNom={status.sci_name} onClose={() => setShowLiens(false)}
+            onSaved={() => { setShowLiens(false); toast.success('Liens enregistrés'); loadTransactions(cursor) }} />
+        )}
         {selectedIds.size > 0 && (
           <div className="flex items-center gap-2 flex-wrap">
             <button onClick={handleImportBatch} disabled={importingBatch}
-              className="px-3 py-1.5 text-xs font-semibold rounded-lg text-white disabled:opacity-40"
-              style={{ backgroundColor: '#978A47' }}>
-              {importingBatch ? '⏳…' : `⚡ Importer (${selectedIds.size})`}
+              className="btn-secondary !py-1.5 text-xs">
+              {importingBatch ? '…' : `Importer (${selectedIds.size})`}
             </button>
             <button onClick={selectAllWithMatch}
-              className="px-2.5 py-1.5 text-xs font-medium rounded-lg border"
-              style={{ borderColor: '#e2e8f0', color: '#6b7280' }}>
+              className="btn-ghost text-xs">
               Tout sélectionner
             </button>
           </div>
@@ -336,65 +363,62 @@ function PennylaneTab({ onImported }: { onImported: () => void }) {
       </div>
 
       {/* Transactions */}
-      <div className="bg-white rounded-xl border overflow-hidden" style={{ borderColor: '#e2e8f0' }}>
+      <div className="card overflow-hidden">
         {loadingTx ? (
           <div className="flex justify-center py-16">
-            <div className="animate-spin rounded-full h-8 w-8 border-2"
-              style={{ borderColor: '#978A47', borderTopColor: 'transparent' }} />
+            <Spinner />
           </div>
         ) : transactions.length === 0 ? (
-          <div className="flex flex-col items-center py-16 gap-3">
-            <span style={{ fontSize: '40px' }}>🏦</span>
-            <p className="text-sm font-medium" style={{ color: '#1a1a1a' }}>Aucune transaction à rapprocher</p>
-            <p className="text-xs" style={{ color: '#9ca3af' }}>Toutes les transactions sont déjà importées</p>
-          </div>
+          <EmptyState title="Aucune transaction à rapprocher" hint="Toutes les transactions sont déjà importées" />
         ) : (
           <>
             {/* ── Vue mobile : cartes ── */}
-            <div className="sm:hidden divide-y" style={{ borderColor: '#f5f3f0' }}>
+            <div className="sm:hidden divide-y divide-neutral-200">
               {transactions.map((tx: any) => {
                 const hasBail = !!(matchOverrides[tx.id] || tx.suggested_bail)
                 const isSelected = selectedIds.has(String(tx.id))
                 return (
                   <div key={tx.id} className="p-4 space-y-3"
-                    style={{ backgroundColor: tx.already_imported ? '#f9fafb' : isSelected ? '#faf7ec' : 'white', opacity: tx.already_imported ? 0.6 : 1 }}>
+                    style={{ backgroundColor: tx.already_imported ? '#F8F5EC' : isSelected ? '#FBF8EC' : 'white', opacity: tx.already_imported ? 0.6 : 1 }}>
                     {/* Ligne 1 : date + montant + checkbox */}
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-2">
                         {!tx.already_imported && (
                           <input type="checkbox" checked={isSelected} onChange={() => toggleSelect(String(tx.id))} />
                         )}
-                        <span className="text-xs" style={{ color: '#9ca3af' }}>
+                        <span className="text-xs" style={{ color: '#6B6B6B' }}>
                           {new Date(tx.date).toLocaleDateString('fr-FR')}
                         </span>
                       </div>
-                      <span className="text-sm font-bold"
-                        style={{ color: tx.amount > 0 ? '#16a34a' : '#dc2626' }}>
+                      <span className="text-sm font-semibold tabular-nums"
+                        style={{ color: tx.amount > 0 ? '#111111' : '#B3261E' }}>
                         {formatEur(tx.amount)}
                       </span>
                     </div>
                     {/* Ligne 2 : libellé + tiers */}
                     <div>
-                      <p className="text-xs font-semibold truncate" style={{ color: '#1a1a1a' }}>{tx.label}</p>
-                      {tx.thirdparty && <p className="text-xs mt-0.5" style={{ color: '#9ca3af' }}>{tx.thirdparty}</p>}
+                      <p className="text-xs font-semibold truncate" style={{ color: '#111111' }}>{tx.label}</p>
+                      {tx.thirdparty && <p className="text-xs mt-0.5" style={{ color: '#6B6B6B' }}>{tx.thirdparty}</p>}
                     </div>
                     {/* Bail + période + action */}
                     {tx.already_imported ? (
-                      <span className="inline-block text-xs px-2 py-0.5 rounded-full font-medium"
-                        style={{ backgroundColor: '#dcfce7', color: '#16a34a' }}>✅ Déjà importé</span>
+                      <span className="badge-actif">Déjà importé</span>
                     ) : (
                       <div className="space-y-2">
-                        {tx.suggested_bail && !matchOverrides[tx.id] && (
-                          <span className="text-xs px-1.5 py-0.5 rounded font-semibold"
-                            style={{ backgroundColor: '#fef9c3', color: '#a16207' }}>
-                            🤖 {tx.suggested_bail.score}% — {tx.suggested_bail.lot_code} · {tx.suggested_bail.locataire_nom}
+                        {tx.suggested_bail && !matchOverrides[tx.id] && (tx.suggested_bail.sur ? (
+                          <span className="badge-actif">
+                            Rattaché ({RAISONS[tx.suggested_bail.raison] ?? 'sûr'}) — {tx.suggested_bail.lot_code} · {tx.suggested_bail.locataire_nom}
                           </span>
-                        )}
+                        ) : (
+                          <span className="badge-termine">
+                            Suggestion {fmtNombre(tx.suggested_bail.score)}&nbsp;% — {tx.suggested_bail.lot_code} · {tx.suggested_bail.locataire_nom}
+                          </span>
+                        ))}
                         <select
                           value={matchOverrides[tx.id] || (tx.suggested_bail ? String(tx.suggested_bail.bail_id) : '')}
                           onChange={e => setMatchOverrides(p => ({ ...p, [tx.id]: e.target.value }))}
                           className="text-xs border rounded px-2 py-1.5 w-full"
-                          style={{ borderColor: hasBail ? '#978A47' : '#e2e8f0' }}>
+                          style={{ borderColor: hasBail ? '#AF9500' : '#E5E5E5' }}>
                           <option value="">— Choisir un bail —</option>
                           {bauxList.map((b: any) => <option key={b.id} value={b.id}>{getBailLabel(b)}</option>)}
                         </select>
@@ -402,22 +426,21 @@ function PennylaneTab({ onImported }: { onImported: () => void }) {
                           <select value={periodeMap[tx.id]?.mois || ''}
                             onChange={e => setPeriodeMap(p => ({ ...p, [tx.id]: { ...p[tx.id], mois: e.target.value } }))}
                             className="text-xs border rounded px-1 py-1.5 flex-1"
-                            style={{ borderColor: '#e2e8f0' }}>
+                            style={{ borderColor: '#E5E5E5' }}>
                             <option value="">Mois</option>
                             {Array.from({ length: 12 }, (_, i) => <option key={i+1} value={i+1}>{i+1}</option>)}
                           </select>
                           <select value={periodeMap[tx.id]?.annee || ''}
                             onChange={e => setPeriodeMap(p => ({ ...p, [tx.id]: { ...p[tx.id], annee: e.target.value } }))}
                             className="text-xs border rounded px-1 py-1.5 flex-1"
-                            style={{ borderColor: '#e2e8f0' }}>
+                            style={{ borderColor: '#E5E5E5' }}>
                             <option value="">Année</option>
                             {[2023, 2024, 2025, 2026].map(y => <option key={y} value={y}>{y}</option>)}
                           </select>
                           <button onClick={() => handleImportOne(tx)}
                             disabled={importing.has(String(tx.id)) || !hasBail}
-                            className="flex-1 py-1.5 text-xs font-semibold rounded-lg text-white disabled:opacity-40"
-                            style={{ backgroundColor: hasBail ? '#978A47' : '#9ca3af' }}>
-                            {importing.has(String(tx.id)) ? '…' : '+ Importer'}
+                            className="btn-secondary !px-3 !py-1 text-xs flex-1">
+                            {importing.has(String(tx.id)) ? '…' : 'Importer'}
                           </button>
                         </div>
                       </div>
@@ -429,10 +452,10 @@ function PennylaneTab({ onImported }: { onImported: () => void }) {
 
             {/* ── Vue desktop : tableau ── */}
             <div className="hidden sm:block overflow-x-auto">
-              <table className="w-full text-sm">
+              <table className="table-akili">
                 <thead>
-                  <tr style={{ backgroundColor: '#faf9f7', borderBottom: '1px solid #ede9e6' }}>
-                    <th className="px-3 py-3 w-8">
+                  <tr>
+                    <th className="w-8">
                       <input type="checkbox"
                         checked={selectedIds.size === transactions.filter(t => !t.already_imported).length && transactions.length > 0}
                         onChange={e => e.target.checked
@@ -440,8 +463,7 @@ function PennylaneTab({ onImported }: { onImported: () => void }) {
                           : setSelectedIds(new Set())} />
                     </th>
                     {['Date', 'Libellé', 'Tiers', 'Montant', 'Bail suggéré', 'Période', 'Action'].map(h => (
-                      <th key={h} className="px-3 py-3 text-left text-xs font-semibold uppercase tracking-wide whitespace-nowrap"
-                        style={{ color: '#9ca3af' }}>{h}</th>
+                      <th key={h} style={h === 'Montant' ? { textAlign: 'right' } : undefined}>{h}</th>
                     ))}
                   </tr>
                 </thead>
@@ -450,37 +472,35 @@ function PennylaneTab({ onImported }: { onImported: () => void }) {
                     const hasBail = !!(matchOverrides[tx.id] || tx.suggested_bail)
                     const isSelected = selectedIds.has(String(tx.id))
                     return (
-                      <tr key={tx.id} className="border-b"
-                        style={{ borderColor: '#f5f3f0', backgroundColor: tx.already_imported ? '#f9fafb' : isSelected ? '#faf7ec' : 'white', opacity: tx.already_imported ? 0.6 : 1 }}>
+                      <tr key={tx.id}
+                        style={{ backgroundColor: tx.already_imported ? '#F8F5EC' : isSelected ? '#FBF8EC' : 'white', opacity: tx.already_imported ? 0.6 : 1 }}>
                         <td className="px-3 py-3">
                           {!tx.already_imported && (
                             <input type="checkbox" checked={isSelected} onChange={() => toggleSelect(String(tx.id))} />
                           )}
                         </td>
-                        <td className="px-3 py-3 text-xs whitespace-nowrap" style={{ color: '#6b7280' }}>
+                        <td className="px-3 py-3 text-xs whitespace-nowrap" style={{ color: '#6B6B6B' }}>
                           {new Date(tx.date).toLocaleDateString('fr-FR')}
                         </td>
                         <td className="px-3 py-3 max-w-[200px]">
-                          <p className="text-xs font-medium truncate" style={{ color: '#1a1a1a' }}>{tx.label}</p>
+                          <p className="text-xs font-medium truncate" style={{ color: '#111111' }}>{tx.label}</p>
                         </td>
-                        <td className="px-3 py-3 text-xs" style={{ color: '#6b7280' }}>{tx.thirdparty || '—'}</td>
-                        <td className="px-3 py-3 font-semibold text-xs whitespace-nowrap"
-                          style={{ color: tx.amount > 0 ? '#16a34a' : '#dc2626' }}>
+                        <td className="px-3 py-3 text-xs" style={{ color: '#6B6B6B' }}>{tx.thirdparty || '—'}</td>
+                        <td className="num px-3 py-3 font-semibold text-xs"
+                          style={{ color: tx.amount > 0 ? '#111111' : '#B3261E' }}>
                           {formatEur(tx.amount)}
                         </td>
                         <td className="px-3 py-3 min-w-[200px]">
                           {tx.already_imported ? (
-                            <span className="text-xs px-2 py-0.5 rounded-full font-medium"
-                              style={{ backgroundColor: '#dcfce7', color: '#16a34a' }}>✅ Déjà importé</span>
+                            <span className="badge-actif">Déjà importé</span>
                           ) : (
                             <div className="space-y-1">
                               {tx.suggested_bail && !matchOverrides[tx.id] && (
                                 <div className="flex items-center gap-1">
-                                  <span className="text-xs px-1.5 py-0.5 rounded font-semibold"
-                                    style={{ backgroundColor: '#fef9c3', color: '#a16207' }}>
-                                    🤖 {tx.suggested_bail.score}%
+                                  <span className={tx.suggested_bail.sur ? 'badge-actif' : 'badge-termine'}>
+                                    {tx.suggested_bail.sur ? 'Rattaché' : <>{fmtNombre(tx.suggested_bail.score)}&nbsp;%</>}
                                   </span>
-                                  <span className="text-xs truncate" style={{ color: '#6b7280' }}>
+                                  <span className="text-xs truncate" style={{ color: '#6B6B6B' }}>
                                     {tx.suggested_bail.lot_code} · {tx.suggested_bail.locataire_nom}
                                   </span>
                                 </div>
@@ -489,7 +509,7 @@ function PennylaneTab({ onImported }: { onImported: () => void }) {
                                 value={matchOverrides[tx.id] || (tx.suggested_bail ? String(tx.suggested_bail.bail_id) : '')}
                                 onChange={e => setMatchOverrides(p => ({ ...p, [tx.id]: e.target.value }))}
                                 className="text-xs border rounded px-2 py-1 w-full"
-                                style={{ borderColor: hasBail ? '#978A47' : '#e2e8f0', color: '#1a1a1a' }}>
+                                style={{ borderColor: hasBail ? '#AF9500' : '#E5E5E5', color: '#111111' }}>
                                 <option value="">— Choisir un bail —</option>
                                 {bauxList.map((b: any) => <option key={b.id} value={b.id}>{getBailLabel(b)}</option>)}
                               </select>
@@ -501,13 +521,13 @@ function PennylaneTab({ onImported }: { onImported: () => void }) {
                             <div className="flex gap-1">
                               <select value={periodeMap[tx.id]?.mois || ''}
                                 onChange={e => setPeriodeMap(p => ({ ...p, [tx.id]: { ...p[tx.id], mois: e.target.value } }))}
-                                className="text-xs border rounded px-1 py-1" style={{ borderColor: '#e2e8f0', width: '55px' }}>
+                                className="text-xs border rounded px-1 py-1" style={{ borderColor: '#E5E5E5', width: '55px' }}>
                                 <option value="">M</option>
                                 {Array.from({ length: 12 }, (_, i) => <option key={i+1} value={i+1}>{i+1}</option>)}
                               </select>
                               <select value={periodeMap[tx.id]?.annee || ''}
                                 onChange={e => setPeriodeMap(p => ({ ...p, [tx.id]: { ...p[tx.id], annee: e.target.value } }))}
-                                className="text-xs border rounded px-1 py-1" style={{ borderColor: '#e2e8f0', width: '65px' }}>
+                                className="text-xs border rounded px-1 py-1" style={{ borderColor: '#E5E5E5', width: '65px' }}>
                                 <option value="">An</option>
                                 {[2023, 2024, 2025, 2026].map(y => <option key={y} value={y}>{y}</option>)}
                               </select>
@@ -518,9 +538,8 @@ function PennylaneTab({ onImported }: { onImported: () => void }) {
                           {!tx.already_imported && (
                             <button onClick={() => handleImportOne(tx)}
                               disabled={importing.has(String(tx.id)) || !hasBail}
-                              className="text-xs font-semibold px-3 py-1.5 rounded-lg text-white disabled:opacity-40 whitespace-nowrap"
-                              style={{ backgroundColor: hasBail ? '#978A47' : '#9ca3af' }}>
-                              {importing.has(String(tx.id)) ? '…' : '+ Importer'}
+                              className="btn-secondary !px-3 !py-1 text-xs whitespace-nowrap">
+                            {importing.has(String(tx.id)) ? '…' : 'Importer'}
                             </button>
                           )}
                         </td>
@@ -544,9 +563,8 @@ function PennylaneTab({ onImported }: { onImported: () => void }) {
               loadTransactions(prev[prev.length - 1])
             }}
             disabled={cursorHistory.length === 0}
-            className="px-3 py-1.5 text-xs rounded-lg border disabled:opacity-40"
-            style={{ borderColor: '#e2e8f0', color: '#6b7280' }}>← Précédent</button>
-          <span className="text-xs" style={{ color: '#9ca3af' }}>Page {cursorHistory.length + 1}</span>
+            className="btn-secondary !px-3 !py-1 text-xs"><ArrowLeft size={14} strokeWidth={1.5} aria-hidden /> Précédent</button>
+          <span className="text-xs" style={{ color: '#6B6B6B' }}>Page {cursorHistory.length + 1}</span>
           <button
             onClick={() => {
               if (meta.next_cursor) {
@@ -555,8 +573,7 @@ function PennylaneTab({ onImported }: { onImported: () => void }) {
               }
             }}
             disabled={!meta.has_more || !meta.next_cursor}
-            className="px-3 py-1.5 text-xs rounded-lg border disabled:opacity-40"
-            style={{ borderColor: '#e2e8f0', color: '#6b7280' }}>Suivant →</button>
+            className="btn-secondary !px-3 !py-1 text-xs">Suivant <ArrowRight size={14} strokeWidth={1.5} aria-hidden /></button>
         </div>
       )}
     </div>
@@ -579,8 +596,7 @@ function AEncaisserTab({ quittances, bauxList, loading, onEncaisser, onRefresh }
   if (loading) {
     return (
       <div className="flex justify-center py-16">
-        <div className="animate-spin rounded-full h-8 w-8 border-2"
-          style={{ borderColor: '#978A47', borderTopColor: 'transparent' }} />
+        <Spinner />
       </div>
     )
   }
@@ -600,44 +616,25 @@ function AEncaisserTab({ quittances, bauxList, loading, onEncaisser, onRefresh }
     return acc
   }, {})
 
-  const formatEur = (n: any) =>
-    parseFloat(n || 0).toLocaleString('fr-FR', { minimumFractionDigits: 2 }) + ' €'
+  const formatEur = (n: any) => fmtMontant(parseFloat(n || 0))
 
   return (
     <div className="space-y-5">
-      {/* KPIs */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-        <div className="metric-card-2 rounded-xl p-4 border flex items-center gap-3">
-          <div className="metric-icon-2 rounded-lg flex items-center justify-center text-lg flex-shrink-0" style={{ width: 40, height: 40 }}>🟡</div>
-          <div>
-            <div className="metric-value-2 text-xl font-bold">{formatEur(totalAEncaisser + totalReprise)}</div>
-            <div className="text-xs" style={{ color: '#9ca3af' }}>Total à encaisser</div>
-          </div>
-        </div>
-        <div className="metric-card-1 rounded-xl p-4 border flex items-center gap-3">
-          <div className="metric-icon-1 rounded-lg flex items-center justify-center text-lg flex-shrink-0" style={{ width: 40, height: 40 }}>📄</div>
-          <div>
-            <div className="metric-value-1 text-xl font-bold">{quittances.length}</div>
-            <div className="text-xs" style={{ color: '#9ca3af' }}>Quittances ouvertes</div>
-          </div>
-        </div>
-        <div className="metric-card-4 rounded-xl p-4 border flex items-center gap-3">
-          <div className="metric-icon-4 rounded-lg flex items-center justify-center text-lg flex-shrink-0" style={{ width: 40, height: 40 }}>🔄</div>
-          <div>
-            <div className="metric-value-4 text-xl font-bold">{formatEur(totalReprise)}</div>
-            <div className="text-xs" style={{ color: '#9ca3af' }}>Dont soldes reprise</div>
-          </div>
-        </div>
+      {/* Indicateurs */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <KpiTile label="Total à encaisser" value={formatEur(totalAEncaisser + totalReprise)} />
+        <KpiTile label="Quittances ouvertes" value={fmtNombre(quittances.length)} />
+        <KpiTile label="Dont soldes reprise" value={formatEur(totalReprise)} />
       </div>
 
       {/* Soldes de reprise */}
       {bailsAvecReprise.length > 0 && (
-        <div className="bg-white rounded-xl border overflow-hidden" style={{ borderColor: '#e2e8f0' }}>
-          <div className="px-5 py-3 border-b flex items-center justify-between" style={{ borderColor: '#f0ede8', backgroundColor: '#faf9f7' }}>
-            <h3 className="text-sm font-semibold" style={{ color: '#1a1a1a' }}>🔄 Soldes de reprise</h3>
-            <span className="text-xs" style={{ color: '#9ca3af' }}>Historique avant entrée dans le système</span>
+        <div className="card overflow-hidden">
+          <div className="px-5 py-3 border-b border-neutral-200 flex items-center justify-between">
+            <h3 className="section-title text-sm">Soldes de reprise</h3>
+            <span className="text-xs" style={{ color: '#6B6B6B' }}>Historique avant entrée dans le système</span>
           </div>
-          <div className="divide-y" style={{ borderColor: '#f5f3f0' }}>
+          <div className="divide-y divide-neutral-200">
             {bailsAvecReprise.map((b: any) => {
               const locataire = b.locataire_type === 'entreprise'
                 ? b.locataire_company_name || '—'
@@ -645,16 +642,15 @@ function AEncaisserTab({ quittances, bauxList, loading, onEncaisser, onRefresh }
               return (
                 <div key={b.id} className="flex items-center justify-between px-5 py-3">
                   <div>
-                    <span className="text-sm font-medium" style={{ color: '#1a1a1a' }}>{locataire}</span>
-                    <span className="ml-2 text-xs" style={{ color: '#978A47' }}>{b.code}</span>
-                    <span className="ml-2 text-xs" style={{ color: '#9ca3af' }}>{b.lot_code} · {b.immeuble_code}</span>
+                    <span className="text-sm font-medium" style={{ color: '#111111' }}>{locataire}</span>
+                    <span className="ml-2 text-xs" style={{ color: '#756400' }}>{b.code}</span>
+                    <span className="ml-2 text-xs" style={{ color: '#6B6B6B' }}>{b.lot_code} · {b.immeuble_code}</span>
                   </div>
                   <div className="flex items-center gap-3">
-                    <span className="text-sm font-semibold" style={{ color: '#dc2626' }}>{formatEur(b.solde_reprise)}</span>
+                    <span className="text-sm font-semibold tabular-nums" style={{ color: '#B3261E' }}>{formatEur(b.solde_reprise)}</span>
                     <button
                       onClick={() => onEncaisser(b.id, parseFloat(b.solde_reprise))}
-                      className="text-xs font-semibold px-3 py-1.5 rounded-lg text-white"
-                      style={{ backgroundColor: '#978A47' }}>
+                      className="btn-secondary !px-3 !py-1 text-xs">
                       Encaisser
                     </button>
                   </div>
@@ -666,26 +662,21 @@ function AEncaisserTab({ quittances, bauxList, loading, onEncaisser, onRefresh }
       )}
 
       {/* Quittances ouvertes */}
-      <div className="bg-white rounded-xl border overflow-hidden" style={{ borderColor: '#e2e8f0' }}>
-        <div className="px-5 py-3 border-b flex items-center justify-between" style={{ borderColor: '#f0ede8', backgroundColor: '#faf9f7' }}>
-          <h3 className="text-sm font-semibold" style={{ color: '#1a1a1a' }}>🟡 Quittances émises en attente</h3>
-          <button onClick={onRefresh} className="text-xs" style={{ color: '#9ca3af' }}>↻ Actualiser</button>
+      <div className="card overflow-hidden">
+        <div className="px-5 py-3 border-b border-neutral-200 flex items-center justify-between">
+          <h3 className="section-title text-sm">Quittances émises en attente</h3>
+          <button onClick={onRefresh} className="btn-ghost text-xs"><RefreshCw size={14} strokeWidth={1.5} aria-hidden /> Actualiser</button>
         </div>
 
         {quittances.length === 0 ? (
-          <div className="flex flex-col items-center justify-center py-16 gap-3">
-            <span style={{ fontSize: '36px' }}>✅</span>
-            <p className="text-sm font-medium" style={{ color: '#1a1a1a' }}>Aucune quittance en attente</p>
-            <p className="text-xs" style={{ color: '#9ca3af' }}>Toutes les quittances émises ont été réglées.</p>
-          </div>
+          <EmptyState title="Aucune quittance en attente" hint="Toutes les quittances émises ont été réglées." />
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-sm">
+            <table className="table-akili">
               <thead>
-                <tr style={{ backgroundColor: '#faf9f7', borderBottom: '1px solid #ede9e6' }}>
+                <tr>
                   {['Locataire', 'Bail / Lot', 'Période', 'Type', 'Montant TTC', 'Échéance', ''].map(h => (
-                    <th key={h} className={`px-4 py-3 text-xs font-semibold uppercase tracking-wide ${h === '' ? 'text-right' : 'text-left'}`}
-                      style={{ color: '#9ca3af' }}>{h}</th>
+                    <th key={h} style={h === '' || h === 'Montant TTC' ? { textAlign: 'right' } : undefined}>{h}</th>
                   ))}
                 </tr>
               </thead>
@@ -702,37 +693,36 @@ function AEncaisserTab({ quittances, bauxList, loading, onEncaisser, onRefresh }
                         const d = new Date(q.period_start)
                         const isLate = q.due_date && new Date(q.due_date) < new Date()
                         return (
-                          <tr key={q.id} className="border-b" style={{ borderColor: '#f5f3f0' }}>
-                            <td className="px-4 py-3" style={{ color: '#374151' }}>
+                          <tr key={q.id}>
+                            <td className="px-4 py-3" style={{ color: '#2B2B2B' }}>
                               {idx === 0 ? locataire : ''}
                             </td>
                             <td className="px-4 py-3">
                               {idx === 0 && (
-                                <span className="text-xs font-medium" style={{ color: '#978A47' }}>
+                                <span className="text-xs font-medium" style={{ color: '#756400' }}>
                                   {first.bail_code} · {first.lot_name || first.lot_code}
                                 </span>
                               )}
                             </td>
-                            <td className="px-4 py-3 text-sm" style={{ color: '#6b7280' }}>
+                            <td className="px-4 py-3 text-sm" style={{ color: '#6B6B6B' }}>
                               {MOIS_FR[d.getMonth() + 1]} {d.getFullYear()}
                             </td>
-                            <td className="px-4 py-3 text-xs" style={{ color: '#6b7280' }}>
+                            <td className="px-4 py-3 text-xs" style={{ color: '#6B6B6B' }}>
                               {TYPE_LABELS[q.type_document] || q.type_document}
                             </td>
-                            <td className="px-4 py-3 font-semibold" style={{ color: '#1a1a1a' }}>
+                            <td className="num px-4 py-3 font-semibold" style={{ color: '#111111' }}>
                               {formatEur(q.total_ttc)}
                             </td>
                             <td className="px-4 py-3 text-xs whitespace-nowrap"
-                              style={{ color: isLate ? '#dc2626' : '#6b7280' }}>
-                              {q.due_date ? new Date(q.due_date).toLocaleDateString('fr-FR') : '—'}
-                              {isLate && <span className="ml-1">⚠️</span>}
+                              style={{ color: isLate ? '#B3261E' : '#6B6B6B' }}>
+                              {q.due_date ? fmtDate(q.due_date) : '—'}
+                              {isLate && <AlertTriangle size={12} strokeWidth={1.5} className="inline ml-1 -mt-0.5" aria-label="En retard" />}
                             </td>
                             <td className="px-4 py-3 text-right">
                               {idx === rows.length - 1 && (
                                 <button
                                   onClick={() => onEncaisser(parseInt(bailId), bailTotal)}
-                                  className="text-xs font-semibold px-3 py-1.5 rounded-lg text-white whitespace-nowrap"
-                                  style={{ backgroundColor: '#978A47' }}>
+                                  className="btn-secondary !px-3 !py-1 text-xs whitespace-nowrap">
                                   Encaisser ({formatEur(bailTotal)})
                                 </button>
                               )}
@@ -864,7 +854,7 @@ export default function Encaissements() {
       const result: ImportResult = res.data
       setImportResult(result)
       if (result.imported > 0) { toast.success(`${result.imported} encaissement(s) importé(s)`); refresh() }
-      if (result.skipped > 0) toast(`${result.skipped} doublon(s) ignoré(s)`, { icon: 'ℹ️' })
+      if (result.skipped > 0) toast(`${result.skipped} doublon(s) ignoré(s)`)
     } catch (err: any) {
       toast.error(err?.response?.data?.error || 'Erreur lors de l\'import')
     } finally { setImporting(false) }
@@ -896,56 +886,49 @@ export default function Encaissements() {
     return `${b.code} — ${locataire}`
   }
 
-  const tabs: { id: Tab; label: string; labelMobile: string; emoji: string; badge?: number }[] = [
-    { id: 'liste',        label: 'Liste',           labelMobile: 'Liste',       emoji: '📋' },
-    { id: 'a-encaisser',  label: 'À encaisser',     labelMobile: 'À enc.',      emoji: '🟡', badge: quittancesOuvertes.length },
-    { id: 'saisie',       label: 'Saisie manuelle', labelMobile: 'Saisie',      emoji: '✏️' },
-    { id: 'import',       label: 'Import CSV',      labelMobile: 'Import',      emoji: '📥' },
-    { id: 'pennylane',    label: 'Pennylane',       labelMobile: 'Pennylane',   emoji: '🏦' },
-    { id: 'fec',          label: 'Export FEC',      labelMobile: 'FEC',         emoji: '📊' },
+  const tabs: { id: Tab; label: string; labelMobile: string; icon: LucideIcon; badge?: number }[] = [
+    { id: 'liste',        label: 'Liste',           labelMobile: 'Liste',       icon: List },
+    { id: 'a-encaisser',  label: 'À encaisser',     labelMobile: 'À enc.',      icon: Clock, badge: quittancesOuvertes.length },
+    { id: 'saisie',       label: 'Saisie manuelle', labelMobile: 'Saisie',      icon: PenLine },
+    { id: 'import',       label: 'Import CSV',      labelMobile: 'Import',      icon: Upload },
+    { id: 'pennylane',    label: 'Pennylane',       labelMobile: 'Pennylane',   icon: Landmark },
+    { id: 'fec',          label: 'Export FEC',      labelMobile: 'FEC',         icon: FileSpreadsheet },
   ]
 
   return (
-    <div className="p-4 sm:p-8 max-w-7xl mx-auto">
-      {/* Header */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between mb-6">
-        <div>
-          <h1 className="text-2xl font-bold" style={{ color: '#1a1a1a' }}>Encaissements</h1>
-          <p className="text-sm mt-0.5" style={{ color: '#9ca3af' }}>
-            Suivi des paiements reçus — {encaissements.length} entrée(s)
-          </p>
-        </div>
-        <Protect minRole="editor">
-          <button
-            onClick={() => { setEditingItem(null); setActiveTab('saisie') }}
-            className="flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold text-white"
-            style={{ backgroundColor: '#978A47' }}>
-            <span>+</span> Nouveau paiement
-          </button>
-        </Protect>
-      </div>
-
-      {/* Tabs */}
-      <div className="border-b mb-6 overflow-x-auto" style={{ borderColor: '#e2e8f0' }}>
-        <nav className="flex gap-0 min-w-max">
-          {tabs.map(tab => (
-            <button key={tab.id} onClick={() => setActiveTab(tab.id)}
-              className="flex items-center gap-1.5 px-3 sm:px-5 py-2 sm:py-3 text-xs sm:text-sm font-medium border-b-2 transition-colors whitespace-nowrap"
-              style={{
-                borderColor:     activeTab === tab.id ? '#978A47' : 'transparent',
-                color:           activeTab === tab.id ? '#978A47' : '#9ca3af',
-                backgroundColor: 'transparent',
-              }}>
-              <span className="sm:hidden">{tab.emoji} {tab.labelMobile}</span>
-              <span className="hidden sm:inline">{tab.emoji} {tab.label}</span>
-              {tab.badge !== undefined && tab.badge > 0 && (
-                <span className="text-xs px-1.5 py-0.5 rounded-full font-semibold"
-                  style={{ backgroundColor: activeTab === tab.id ? '#F5F0DC' : '#fef3c7', color: activeTab === tab.id ? '#978A47' : '#92400e', fontSize: '10px' }}>
-                  {tab.badge}
-                </span>
-              )}
+    <div>
+      <PageHeader
+        title="Encaissements"
+        subtitle={`Suivi des paiements reçus, ${fmtNombre(encaissements.length)} entrée(s)`}
+        actions={
+          <Protect minRole="editor">
+            <button
+              onClick={() => { setEditingItem(null); setActiveTab('saisie') }}
+              className={activeTab === 'saisie' ? 'btn-secondary' : 'btn-primary'}>
+              <Plus size={16} strokeWidth={1.5} aria-hidden /> Nouveau paiement
             </button>
-          ))}
+          </Protect>
+        }
+      />
+
+      {/* Onglets */}
+      <div className="border-b border-neutral-200 mb-6 overflow-x-auto">
+        <nav className="flex gap-0 min-w-max">
+          {tabs.map(tab => {
+            const Icon = tab.icon
+            const active = activeTab === tab.id
+            return (
+              <button key={tab.id} onClick={() => setActiveTab(tab.id)}
+                className={`flex items-center gap-1.5 px-3 sm:px-4 py-2 sm:py-3 text-xs sm:text-sm whitespace-nowrap -mb-px ${active ? 'tab-active' : 'tab-inactive'}`}>
+                <Icon size={16} strokeWidth={1.5} className={active ? 'text-akili-gold' : 'text-neutral-700'} aria-hidden />
+                <span className="sm:hidden">{tab.labelMobile}</span>
+                <span className="hidden sm:inline">{tab.label}</span>
+                {tab.badge !== undefined && tab.badge > 0 && (
+                  <span className="badge-vacant !px-1.5 !py-0 text-[10px] tabular-nums">{tab.badge}</span>
+                )}
+              </button>
+            )
+          })}
         </nav>
       </div>
 
@@ -962,11 +945,10 @@ export default function Encaissements() {
 
       {/* Tab: Liste */}
       {activeTab === 'liste' && (
-        <div className="bg-white rounded-xl border" style={{ borderColor: '#e2e8f0' }}>
+        <div className="card">
           {isLoading ? (
             <div className="flex justify-center py-16">
-              <div className="animate-spin rounded-full h-8 w-8 border-2"
-                style={{ borderColor: '#978A47', borderTopColor: 'transparent' }} />
+              <Spinner />
             </div>
           ) : (
             <EncaissementList list={encaissements} onEdit={handleEdit} onRefresh={refresh} />
@@ -976,14 +958,14 @@ export default function Encaissements() {
 
       {/* Tab: Saisie manuelle */}
       {activeTab === 'saisie' && (
-        <div className="bg-white rounded-xl border p-6 max-w-xl" style={{ borderColor: '#e2e8f0' }}>
-          <h2 className="text-base font-semibold mb-5" style={{ color: '#1a1a1a' }}>
+        <div className="card p-6 max-w-xl">
+          <h2 className="section-title mb-5">
             {editingItem ? 'Modifier l\'encaissement' : 'Nouvel encaissement'}
           </h2>
           {prefillBailId && !editingItem && (
-            <div className="mb-4 px-3 py-2 rounded-lg text-xs font-medium"
-              style={{ backgroundColor: '#F5F0DC', color: '#78621e', border: '1px solid #E8DFC0' }}>
-              🟡 Pré-rempli depuis "À encaisser" — bail pré-sélectionné
+            <div className="mb-4 px-3 py-2 rounded-sm text-xs font-medium border-l-[3px]"
+              style={{ backgroundColor: '#F8F5EC', color: '#2B2B2B', borderLeftColor: '#AF9500' }}>
+              Pré-rempli depuis « À encaisser » : bail pré-sélectionné
             </div>
           )}
           <EncaissementForm
@@ -998,79 +980,78 @@ export default function Encaissements() {
       {/* Tab: Import CSV */}
       {activeTab === 'import' && (
         <div className="space-y-6 max-w-2xl">
-          <div className="rounded-xl border p-4" style={{ backgroundColor: '#F5F0DC', borderColor: '#E8DFC0' }}>
-            <p className="text-sm font-semibold mb-1" style={{ color: '#978A47' }}>
-              💡 Import CSV flexible (export banque, Pennylane, etc.)
+          <div className="border p-4 rounded" style={{ backgroundColor: '#F8F5EC', borderColor: '#E5E5E5' }}>
+            <p className="text-sm font-semibold mb-1 font-heading" style={{ color: '#111111' }}>
+              Import CSV flexible (export banque, Pennylane, etc.)
             </p>
-            <p className="text-xs leading-relaxed" style={{ color: '#6b7280' }}>
+            <p className="text-xs leading-relaxed" style={{ color: '#6B6B6B' }}>
               L'import détecte automatiquement les colonnes date, montant, libellé et locataire.
               Les lignes non-associées à un bail apparaîtront en bas pour traitement manuel.
             </p>
           </div>
           <div
-            className="border-2 border-dashed rounded-xl p-10 text-center cursor-pointer transition-colors"
-            style={{ borderColor: csvFile ? '#978A47' : '#e2e8f0', backgroundColor: csvFile ? '#F5F0DC' : '#fafafa' }}
+            className="border border-dashed rounded p-10 text-center cursor-pointer transition-colors"
+            style={{ borderColor: csvFile ? '#AF9500' : '#CFCFCF', backgroundColor: csvFile ? '#FBF8EC' : '#FFFFFF' }}
             onDragOver={e => e.preventDefault()}
             onDrop={handleFileDrop}
             onClick={() => fileInputRef.current?.click()}>
             <input type="file" accept=".csv" ref={fileInputRef} className="hidden" onChange={handleFileChange} />
-            <div className="text-4xl mb-3">{csvFile ? '📄' : '📥'}</div>
+            <div className="mb-3 flex justify-center text-neutral-700">{csvFile ? <FileText size={28} strokeWidth={1.5} aria-hidden /> : <Upload size={28} strokeWidth={1.5} aria-hidden />}</div>
             {csvFile ? (
               <>
-                <p className="text-sm font-semibold" style={{ color: '#978A47' }}>{csvFile.name}</p>
-                <p className="text-xs mt-1" style={{ color: '#9ca3af' }}>
-                  {(csvFile.size / 1024).toFixed(1)} Ko — Cliquer pour changer
+                <p className="text-sm font-semibold" style={{ color: '#111111' }}>{csvFile.name}</p>
+                <p className="text-xs mt-1" style={{ color: '#6B6B6B' }}>
+                  {fmtNombre(csvFile.size / 1024, 1)} Ko — Cliquer pour changer
                 </p>
               </>
             ) : (
               <>
-                <p className="text-sm font-medium" style={{ color: '#6b7280' }}>Glissez-déposez votre fichier CSV ici</p>
-                <p className="text-xs mt-1" style={{ color: '#9ca3af' }}>ou cliquez pour parcourir</p>
+                <p className="text-sm font-medium" style={{ color: '#6B6B6B' }}>Glissez-déposez votre fichier CSV ici</p>
+                <p className="text-xs mt-1" style={{ color: '#6B6B6B' }}>ou cliquez pour parcourir</p>
               </>
             )}
           </div>
           {csvFile && !importResult && (
             <button onClick={handleImport} disabled={importing}
-              className="w-full py-2.5 rounded-lg text-sm font-semibold text-white disabled:opacity-50"
-              style={{ backgroundColor: '#978A47' }}>
+              className="btn-secondary w-full">
               {importing ? 'Import en cours…' : 'Importer le fichier'}
             </button>
           )}
           {importResult && (
-            <div className="rounded-xl border p-4 space-y-1" style={{ borderColor: '#e2e8f0' }}>
-              <p className="text-sm font-semibold" style={{ color: '#1a1a1a' }}>Résultat de l'import</p>
+            <div className="card p-4 space-y-1">
+              <p className="section-title text-sm">Résultat de l'import</p>
               <div className="flex gap-4 mt-2 flex-wrap">
-                <span className="text-xs px-3 py-1 rounded-full font-medium" style={{ backgroundColor: '#dcfce7', color: '#16a34a' }}>
-                  ✅ {importResult.imported} importé(s)
+                <span className="badge-actif">
+                  {importResult.imported} importé(s)
                 </span>
                 {importResult.skipped > 0 && (
-                  <span className="text-xs px-3 py-1 rounded-full font-medium" style={{ backgroundColor: '#fef9c3', color: '#a16207' }}>
-                    ⏭ {importResult.skipped} doublon(s)
+                  <span className="badge-vacant">
+                    {importResult.skipped} doublon(s)
                   </span>
                 )}
                 {importResult.unmatched_count > 0 && (
-                  <span className="text-xs px-3 py-1 rounded-full font-medium" style={{ backgroundColor: '#fee2e2', color: '#dc2626' }}>
-                    ⚠️ {importResult.unmatched_count} non-associé(s)
+                  <span className="badge-erreur">
+                    {importResult.unmatched_count} non-associé(s)
                   </span>
                 )}
               </div>
             </div>
           )}
           {importResult && importResult.unmatched.length > 0 && (
-            <div className="rounded-xl border overflow-hidden" style={{ borderColor: '#e2e8f0' }}>
-              <div className="px-4 py-3 border-b" style={{ borderColor: '#e2e8f0', backgroundColor: '#faf9f7' }}>
-                <p className="text-sm font-semibold" style={{ color: '#1a1a1a' }}>Lignes non associées</p>
+            <div className="card overflow-hidden">
+              <div className="px-4 py-3 border-b border-neutral-200">
+                <p className="section-title text-sm">Lignes non associées</p>
               </div>
-              <div className="divide-y" style={{ borderColor: '#f5f3f0' }}>
+              <div className="divide-y divide-neutral-200">
                 {importResult.unmatched.map(row => (
                   <div key={row.row_index} className="p-4 flex flex-col sm:flex-row sm:items-center gap-3">
                     <div className="flex-1 min-w-0">
-                      <p className="text-sm font-medium truncate" style={{ color: '#1a1a1a' }}>
+                      <p className="text-sm font-medium truncate" style={{ color: '#111111' }}>
                         {row.reference || '(pas de libellé)'}
                       </p>
-                      <p className="text-xs mt-0.5" style={{ color: '#9ca3af' }}>
+                      <p className="text-xs mt-0.5" style={{ color: '#6B6B6B' }}>
                         {row.date} · {row.montant != null
-                          ? row.montant.toLocaleString('fr-FR', { style: 'currency', currency: 'EUR' })
+                          ? fmtMontant(row.montant)
                           : '—'}
                         {row.locataire_hint ? ` · ${row.locataire_hint}` : ''}
                       </p>
@@ -1079,8 +1060,8 @@ export default function Encaissements() {
                       <select
                         value={unmatchedAssign[row.row_index] || ''}
                         onChange={e => setUnmatchedAssign(prev => ({ ...prev, [row.row_index]: e.target.value }))}
-                        className="text-xs border rounded-lg px-2 py-1.5"
-                        style={{ borderColor: '#e2e8f0', color: '#1a1a1a', minWidth: '180px' }}>
+                        className="input-field !w-auto text-xs !py-1.5"
+                        style={{ minWidth: '180px' }}>
                         <option value="">— Choisir un bail —</option>
                         {bauxList.map((b: any) => (
                           <option key={b.id} value={b.id}>{getBailLabel(b)}</option>
@@ -1089,8 +1070,7 @@ export default function Encaissements() {
                       <button
                         onClick={() => handleAssignUnmatched(row.row_index, unmatchedAssign[row.row_index])}
                         disabled={!unmatchedAssign[row.row_index]}
-                        className="text-xs px-3 py-1.5 rounded-lg font-medium text-white disabled:opacity-40"
-                        style={{ backgroundColor: '#978A47' }}>
+                        className="btn-secondary !px-3 !py-1 text-xs">
                         Associer
                       </button>
                     </div>
@@ -1101,8 +1081,8 @@ export default function Encaissements() {
           )}
           {importResult && (
             <button onClick={() => { setCsvFile(null); setImportResult(null); setUnmatchedAssign({}) }}
-              className="text-sm font-medium" style={{ color: '#978A47' }}>
-              ← Importer un autre fichier
+              className="link-gold inline-flex items-center gap-1 text-sm">
+              <ArrowLeft size={14} strokeWidth={1.5} aria-hidden /> Importer un autre fichier
             </button>
           )}
         </div>
@@ -1116,26 +1096,25 @@ export default function Encaissements() {
       {/* Tab: Export FEC */}
       {activeTab === 'fec' && (
         <div className="space-y-6 max-w-lg">
-          <div className="rounded-xl border p-4" style={{ backgroundColor: '#F5F0DC', borderColor: '#E8DFC0' }}>
-            <p className="text-sm font-semibold mb-1" style={{ color: '#978A47' }}>
-              📊 Fichier d'Écritures Comptables (FEC)
+          <div className="border p-4 rounded" style={{ backgroundColor: '#F8F5EC', borderColor: '#E5E5E5' }}>
+            <p className="text-sm font-semibold mb-1 font-heading" style={{ color: '#111111' }}>
+              Fichier des écritures comptables (FEC)
             </p>
-            <p className="text-xs leading-relaxed" style={{ color: '#6b7280' }}>
+            <p className="text-xs leading-relaxed" style={{ color: '#6B6B6B' }}>
               Export au format FEC conforme à l'article A47 A-1 du Livre des Procédures Fiscales.
               Génère 2 écritures par encaissement : débit banque (512000) et crédit loyers (706100).
             </p>
           </div>
 
-          <div className="bg-white rounded-xl border p-5 space-y-4" style={{ borderColor: '#e2e8f0' }}>
+          <div className="card p-5 space-y-4">
             <div>
-              <label className="block text-xs font-semibold mb-1.5" style={{ color: '#374151' }}>
+              <label className="block text-xs font-semibold mb-1.5" style={{ color: '#2B2B2B' }}>
                 Année fiscale
               </label>
               <select
                 value={fecAnnee}
                 onChange={e => setFecAnnee(Number(e.target.value))}
-                className="w-full border rounded-lg px-3 py-2 text-sm outline-none focus:border-stone-400"
-                style={{ borderColor: '#e2e8f0', color: '#1a1a1a' }}>
+                className="input-field">
                 {[2023, 2024, 2025, 2026].map(y => (
                   <option key={y} value={y}>{y}</option>
                 ))}
@@ -1143,20 +1122,19 @@ export default function Encaissements() {
             </div>
 
             <div>
-              <label className="block text-xs font-semibold mb-1.5" style={{ color: '#374151' }}>
+              <label className="block text-xs font-semibold mb-1.5" style={{ color: '#2B2B2B' }}>
                 Société (SCI) — optionnel
               </label>
               <select
                 value={fecSciId}
                 onChange={e => setFecSciId(e.target.value)}
-                className="w-full border rounded-lg px-3 py-2 text-sm outline-none focus:border-stone-400"
-                style={{ borderColor: '#e2e8f0', color: '#1a1a1a' }}>
+                className="input-field">
                 <option value="">— Toutes les sociétés —</option>
                 {sciList.map((s: any) => (
                   <option key={s.id} value={s.id}>{s.name}</option>
                 ))}
               </select>
-              <p className="text-xs mt-1" style={{ color: '#9ca3af' }}>
+              <p className="text-xs mt-1" style={{ color: '#6B6B6B' }}>
                 Laissez vide pour exporter toutes les SCI dans un seul fichier.
               </p>
             </div>
@@ -1164,35 +1142,34 @@ export default function Encaissements() {
             <button
               onClick={handleFecExport}
               disabled={fecLoading}
-              className="w-full py-2.5 rounded-lg text-sm font-semibold text-white disabled:opacity-40 flex items-center justify-center gap-2"
-              style={{ backgroundColor: '#978A47' }}>
+              className="btn-secondary w-full">
               {fecLoading ? (
                 <>
-                  <div className="animate-spin rounded-full h-4 w-4 border-2 border-white border-t-transparent" />
+                  <Spinner size={14} />
                   Génération en cours…
                 </>
               ) : (
-                <>📥 Télécharger FEC {fecAnnee}{fecSciId ? ` — ${sciList.find((s: any) => s.id === Number(fecSciId))?.name || ''}` : ''}</>
+                <><Download size={16} strokeWidth={1.5} aria-hidden /> Télécharger FEC {fecAnnee}{fecSciId ? ` — ${sciList.find((s: any) => s.id === Number(fecSciId))?.name || ''}` : ''}</>
               )}
             </button>
           </div>
 
-          <div className="rounded-xl border p-4" style={{ borderColor: '#e2e8f0', backgroundColor: '#fafafa' }}>
-            <p className="text-xs font-semibold mb-2" style={{ color: '#374151' }}>📋 Structure du fichier généré</p>
+          <div className="border p-4 rounded" style={{ borderColor: '#E5E5E5', backgroundColor: '#F8F5EC' }}>
+            <p className="text-xs font-semibold mb-2 font-heading" style={{ color: '#2B2B2B' }}>Structure du fichier généré</p>
             <div className="space-y-1.5">
               {[
                 { compte: '512000', lib: 'Banque — débit du paiement reçu' },
                 { compte: '706100', lib: 'Produits des loyers — crédit' },
               ].map(row => (
-                <div key={row.compte} className="flex items-center gap-3 text-xs" style={{ color: '#6b7280' }}>
-                  <span className="font-mono font-bold px-2 py-0.5 rounded" style={{ backgroundColor: '#F5F0DC', color: '#978A47' }}>
+                <div key={row.compte} className="flex items-center gap-3 text-xs" style={{ color: '#6B6B6B' }}>
+                  <span className="font-mono font-semibold px-2 py-0.5 rounded-sm bg-white border border-neutral-200" style={{ color: '#111111' }}>
                     {row.compte}
                   </span>
                   <span>{row.lib}</span>
                 </div>
               ))}
             </div>
-            <p className="text-xs mt-3" style={{ color: '#9ca3af' }}>
+            <p className="text-xs mt-3" style={{ color: '#6B6B6B' }}>
               Format : texte tabulé (TAB) · Encodage : UTF-8 avec BOM · Compatible FEC Validator
             </p>
           </div>

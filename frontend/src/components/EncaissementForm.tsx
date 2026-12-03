@@ -81,7 +81,7 @@ export default function EncaissementForm({ onSubmit, onCancel, initialData, isEd
     }
   }
 
-  const inputCls = 'w-full border rounded-lg px-3 py-2 text-sm outline-none transition-colors focus:border-stone-400'
+  const inputCls = 'input-field'
   const labelCls = 'block text-xs font-semibold mb-1'
 
   const getBailLabel = (b: any) => {
@@ -95,12 +95,11 @@ export default function EncaissementForm({ onSubmit, onCancel, initialData, isEd
     <form onSubmit={handleSubmit} className="space-y-4">
       {/* Bail */}
       <div>
-        <label className={labelCls} style={{ color: '#374151' }}>Bail / Locataire</label>
+        <label className={labelCls} style={{ color: '#2B2B2B' }}>Bail / Locataire</label>
         <select
           value={formData.bail_id}
           onChange={e => set('bail_id', e.target.value)}
           className={inputCls}
-          style={{ borderColor: '#e2e8f0', color: '#1a1a1a', backgroundColor: '#fff' }}
         >
           <option value="">— Sélectionner un bail —</option>
           {bauxList.map((b: any) => (
@@ -112,40 +111,37 @@ export default function EncaissementForm({ onSubmit, onCancel, initialData, isEd
       {/* Date + Montant */}
       <div className="grid grid-cols-2 gap-4">
         <div>
-          <label className={labelCls} style={{ color: '#374151' }}>Date de paiement *</label>
+          <label className={labelCls} style={{ color: '#2B2B2B' }}>Date de paiement *</label>
           <input
             type="date"
             required
             value={formData.payment_date}
             onChange={e => set('payment_date', e.target.value)}
             className={inputCls}
-            style={{ borderColor: '#e2e8f0', color: '#1a1a1a' }}
           />
         </div>
         <div>
-          <label className={labelCls} style={{ color: '#374151' }}>Montant (€) *</label>
+          <label className={labelCls} style={{ color: '#2B2B2B' }}>Montant (€) *</label>
           <input
             type="number"
             required
             min="0.01"
             step="0.01"
-            placeholder="0.00"
+            placeholder="0,00"
             value={formData.amount}
             onChange={e => set('amount', e.target.value)}
             className={inputCls}
-            style={{ borderColor: '#e2e8f0', color: '#1a1a1a' }}
           />
         </div>
       </div>
 
       {/* Méthode */}
       <div>
-        <label className={labelCls} style={{ color: '#374151' }}>Méthode de paiement</label>
+        <label className={labelCls} style={{ color: '#2B2B2B' }}>Méthode de paiement</label>
         <select
           value={formData.payment_method}
           onChange={e => set('payment_method', e.target.value)}
           className={inputCls}
-          style={{ borderColor: '#e2e8f0', color: '#1a1a1a', backgroundColor: '#fff' }}
         >
           {METHODES.map(m => (
             <option key={m.value} value={m.value}>{m.label}</option>
@@ -156,12 +152,11 @@ export default function EncaissementForm({ onSubmit, onCancel, initialData, isEd
       {/* Période */}
       <div className="grid grid-cols-2 gap-4">
         <div>
-          <label className={labelCls} style={{ color: '#374151' }}>Mois concerné</label>
+          <label className={labelCls} style={{ color: '#2B2B2B' }}>Mois concerné</label>
           <select
             value={formData.periode_mois}
             onChange={e => set('periode_mois', e.target.value)}
             className={inputCls}
-            style={{ borderColor: '#e2e8f0', color: '#1a1a1a', backgroundColor: '#fff' }}
           >
             {MOIS.map((m, i) => (
               <option key={i + 1} value={i + 1}>{m}</option>
@@ -169,7 +164,7 @@ export default function EncaissementForm({ onSubmit, onCancel, initialData, isEd
           </select>
         </div>
         <div>
-          <label className={labelCls} style={{ color: '#374151' }}>Année</label>
+          <label className={labelCls} style={{ color: '#2B2B2B' }}>Année</label>
           <input
             type="number"
             min="2000"
@@ -177,34 +172,32 @@ export default function EncaissementForm({ onSubmit, onCancel, initialData, isEd
             value={formData.periode_annee}
             onChange={e => set('periode_annee', e.target.value)}
             className={inputCls}
-            style={{ borderColor: '#e2e8f0', color: '#1a1a1a' }}
           />
         </div>
       </div>
 
       {/* Référence */}
       <div>
-        <label className={labelCls} style={{ color: '#374151' }}>Référence / Libellé</label>
+        <label className={labelCls} style={{ color: '#2B2B2B' }}>Référence / Libellé</label>
         <input
           type="text"
           placeholder="Ex: Loyer janvier 2025, Virement DURAND..."
           value={formData.reference}
           onChange={e => set('reference', e.target.value)}
           className={inputCls}
-          style={{ borderColor: '#e2e8f0', color: '#1a1a1a' }}
         />
       </div>
 
       {/* Notes */}
       <div>
-        <label className={labelCls} style={{ color: '#374151' }}>Notes</label>
+        <label className={labelCls} style={{ color: '#2B2B2B' }}>Notes</label>
         <textarea
           rows={2}
           placeholder="Informations complémentaires..."
           value={formData.notes}
           onChange={e => set('notes', e.target.value)}
           className={inputCls}
-          style={{ borderColor: '#e2e8f0', color: '#1a1a1a', resize: 'vertical' }}
+          style={{ resize: 'vertical' }}
         />
       </div>
 
@@ -213,16 +206,14 @@ export default function EncaissementForm({ onSubmit, onCancel, initialData, isEd
         <button
           type="button"
           onClick={onCancel}
-          className="px-4 py-2 text-sm font-medium rounded-lg border transition-colors"
-          style={{ borderColor: '#e2e8f0', color: '#6b7280' }}
+          className="btn-secondary"
         >
           Annuler
         </button>
         <button
           type="submit"
           disabled={loading}
-          className="px-4 py-2 text-sm font-medium rounded-lg text-white transition-opacity disabled:opacity-50"
-          style={{ backgroundColor: '#978A47' }}
+          className="btn-primary"
         >
           {loading ? '…' : isEdit ? 'Mettre à jour' : 'Enregistrer'}
         </button>

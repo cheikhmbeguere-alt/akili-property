@@ -4,20 +4,22 @@ import toast from 'react-hot-toast'
 import { chargesReellesAPI, immeublesAPI, pennylaneAPI } from '../services/api'
 import { useSci } from '../context/SciContext'
 import { useRole } from '../hooks/useRole'
+import { Pencil, Plus, Landmark, Download, Scale, CheckCircle2 } from 'lucide-react'
+import { PageHeader, KpiTile, EmptyState, Spinner, fmtMontant } from '../components/ui'
 
 // ─── Types & constantes ───────────────────────────────────────────────────────
 
 const TYPES_CHARGE = [
-  { value: 'eau',           label: '💧 Eau' },
-  { value: 'electricite',   label: '⚡ Électricité' },
-  { value: 'chauffage',     label: '🔥 Chauffage' },
-  { value: 'gaz',           label: '🏭 Gaz' },
-  { value: 'gardiennage',   label: '👮 Gardiennage' },
-  { value: 'entretien',     label: '🔧 Entretien / Nettoyage' },
-  { value: 'travaux',       label: '🏗️ Travaux' },
-  { value: 'assurance',     label: '🛡️ Assurance' },
-  { value: 'taxe_fonciere', label: '📋 Taxe foncière' },
-  { value: 'autre',         label: '📦 Autre' },
+  { value: 'eau',           label: 'Eau' },
+  { value: 'electricite',   label: 'Électricité' },
+  { value: 'chauffage',     label: 'Chauffage' },
+  { value: 'gaz',           label: 'Gaz' },
+  { value: 'gardiennage',   label: 'Gardiennage' },
+  { value: 'entretien',     label: 'Entretien / Nettoyage' },
+  { value: 'travaux',       label: 'Travaux' },
+  { value: 'assurance',     label: 'Assurance' },
+  { value: 'taxe_fonciere', label: 'Taxe foncière' },
+  { value: 'autre',         label: 'Autre' },
 ]
 
 const MOIS_FR = ['', 'Jan', 'Fév', 'Mar', 'Avr', 'Mai', 'Jun',
@@ -27,8 +29,10 @@ const currentYear = new Date().getFullYear()
 
 type Tab = 'saisie' | 'pennylane' | 'regularisation'
 
-const fmt = (n: number) =>
-  (n ?? 0).toLocaleString('fr-FR', { style: 'currency', currency: 'EUR', maximumFractionDigits: 2 })
+// En-têtes de colonnes chiffrées (alignées à droite)
+const NUM_HEADERS = new Set(['Montant HT', 'TTC', 'Montant', 'Charges/mois', 'Mois actifs', 'Provisions', 'Charges réelles', 'Solde'])
+
+const fmt = (n: number) => fmtMontant(n ?? 0)
 
 // ─── Formulaire de saisie ─────────────────────────────────────────────────────
 
@@ -149,24 +153,26 @@ function SaisieTab({
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }
 
-  const inputCls = 'w-full border rounded-lg px-3 py-2 text-sm outline-none focus:border-stone-400 transition-colors'
+  const inputCls = 'input-field'
   const labelCls = 'block text-xs font-semibold mb-1'
 
   return (
     <div className="space-y-6">
       {/* Formulaire */}
       {canEdit && (
-        <div className="bg-white rounded-xl border p-5" style={{ borderColor: '#e2e8f0' }}>
-          <h3 className="text-sm font-bold mb-4" style={{ color: '#1a1a1a' }}>
-            {editingId ? '✏️ Modifier la charge' : '+ Nouvelle charge réelle'}
+        <div className="card p-5">
+          <h3 className="section-title mb-4 flex items-center gap-2">
+            {editingId
+              ? <><Pencil size={16} strokeWidth={1.5} className="text-neutral-700" aria-hidden /> Modifier la charge</>
+              : <><Plus size={16} strokeWidth={1.5} className="text-neutral-700" aria-hidden /> Nouvelle charge réelle</>}
           </h3>
           <form onSubmit={handleSubmit} className="space-y-4">
             {/* Ligne 1 : périmètre */}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
-                <label className={labelCls} style={{ color: '#374151' }}>Immeuble</label>
+                <label className={labelCls} style={{ color: '#2B2B2B' }}>Immeuble</label>
                 <select value={form.immeuble_id} onChange={e => set('immeuble_id', e.target.value)}
-                  className={inputCls} style={{ borderColor: '#e2e8f0', backgroundColor: '#fff' }}>
+                  className={inputCls}>
                   <option value="">— Tous immeubles —</option>
                   {immeubles.map((im: any) => (
                     <option key={im.id} value={im.id}>{im.name}</option>
@@ -174,10 +180,10 @@ function SaisieTab({
                 </select>
               </div>
               <div>
-                <label className={labelCls} style={{ color: '#374151' }}>Lot <span style={{ color: '#9ca3af' }}>(optionnel)</span></label>
+                <label className={labelCls} style={{ color: '#2B2B2B' }}>Lot <span style={{ color: '#6B6B6B' }}>(optionnel)</span></label>
                 <select value={form.lot_id} onChange={e => set('lot_id', e.target.value)}
                   disabled={!form.immeuble_id}
-                  className={inputCls} style={{ borderColor: '#e2e8f0', backgroundColor: '#fff' }}>
+                  className={inputCls}>
                   <option value="">— Tous lots —</option>
                   {lotsData.map((l: any) => (
                     <option key={l.id} value={l.id}>{l.code} {l.name ? `— ${l.name}` : ''}</option>
@@ -185,9 +191,9 @@ function SaisieTab({
                 </select>
               </div>
               <div>
-                <label className={labelCls} style={{ color: '#374151' }}>Type de charge</label>
+                <label className={labelCls} style={{ color: '#2B2B2B' }}>Type de charge</label>
                 <select value={form.type_charge} onChange={e => set('type_charge', e.target.value)}
-                  className={inputCls} style={{ borderColor: '#e2e8f0', backgroundColor: '#fff' }}>
+                  className={inputCls}>
                   {TYPES_CHARGE.map(t => <option key={t.value} value={t.value}>{t.label}</option>)}
                 </select>
               </div>
@@ -195,24 +201,24 @@ function SaisieTab({
 
             {/* Ligne 2 : libellé */}
             <div>
-              <label className={labelCls} style={{ color: '#374151' }}>Libellé *</label>
+              <label className={labelCls} style={{ color: '#2B2B2B' }}>Libellé *</label>
               <input required value={form.libelle} onChange={e => set('libelle', e.target.value)}
-                className={inputCls} style={{ borderColor: '#e2e8f0' }}
+                className={inputCls}
                 placeholder="Ex: Facture EDF janv. 2025 — Imm. Clairoix" />
             </div>
 
             {/* Ligne 3 : montants */}
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
               <div>
-                <label className={labelCls} style={{ color: '#374151' }}>Montant HT (€)</label>
+                <label className={labelCls} style={{ color: '#2B2B2B' }}>Montant HT (€)</label>
                 <input type="number" step="0.01" min="0" value={form.montant_ht}
                   onChange={e => set('montant_ht', e.target.value)}
-                  className={inputCls} style={{ borderColor: '#e2e8f0' }} placeholder="0.00" />
+                  className={inputCls} placeholder="0,00" />
               </div>
               <div>
-                <label className={labelCls} style={{ color: '#374151' }}>TVA (%)</label>
+                <label className={labelCls} style={{ color: '#2B2B2B' }}>TVA (%)</label>
                 <select value={form.tva_taux} onChange={e => set('tva_taux', e.target.value)}
-                  className={inputCls} style={{ borderColor: '#e2e8f0', backgroundColor: '#fff' }}>
+                  className={inputCls}>
                   <option value="0">0 %</option>
                   <option value="5.5">5,5 %</option>
                   <option value="10">10 %</option>
@@ -220,31 +226,31 @@ function SaisieTab({
                 </select>
               </div>
               <div>
-                <label className={labelCls} style={{ color: '#374151' }}>Montant TTC (€) *</label>
+                <label className={labelCls} style={{ color: '#2B2B2B' }}>Montant TTC (€) *</label>
                 <input required type="number" step="0.01" min="0" value={form.montant_ttc}
                   onChange={e => set('montant_ttc', e.target.value)}
-                  className={inputCls} style={{ borderColor: '#e2e8f0' }} placeholder="0.00" />
+                  className={inputCls} placeholder="0,00" />
               </div>
               <div>
-                <label className={labelCls} style={{ color: '#374151' }}>Date facture</label>
+                <label className={labelCls} style={{ color: '#2B2B2B' }}>Date facture</label>
                 <input type="date" value={form.date_facture}
                   onChange={e => set('date_facture', e.target.value)}
-                  className={inputCls} style={{ borderColor: '#e2e8f0' }} />
+                  className={inputCls} />
               </div>
             </div>
 
             {/* Ligne 4 : période + référence */}
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
               <div>
-                <label className={labelCls} style={{ color: '#374151' }}>Année *</label>
+                <label className={labelCls} style={{ color: '#2B2B2B' }}>Année *</label>
                 <input required type="number" min="2020" max="2099" value={form.periode_annee}
                   onChange={e => set('periode_annee', e.target.value)}
-                  className={inputCls} style={{ borderColor: '#e2e8f0' }} />
+                  className={inputCls} />
               </div>
               <div>
-                <label className={labelCls} style={{ color: '#374151' }}>Mois <span style={{ color: '#9ca3af' }}>(optionnel)</span></label>
+                <label className={labelCls} style={{ color: '#2B2B2B' }}>Mois <span style={{ color: '#6B6B6B' }}>(optionnel)</span></label>
                 <select value={form.periode_mois} onChange={e => set('periode_mois', e.target.value)}
-                  className={inputCls} style={{ borderColor: '#e2e8f0', backgroundColor: '#fff' }}>
+                  className={inputCls}>
                   <option value="">— Annuel —</option>
                   {MOIS_FR.slice(1).map((m, i) => (
                     <option key={i + 1} value={i + 1}>{m}</option>
@@ -252,24 +258,22 @@ function SaisieTab({
                 </select>
               </div>
               <div className="sm:col-span-2">
-                <label className={labelCls} style={{ color: '#374151' }}>Référence facture</label>
+                <label className={labelCls} style={{ color: '#2B2B2B' }}>Référence facture</label>
                 <input value={form.reference} onChange={e => set('reference', e.target.value)}
-                  className={inputCls} style={{ borderColor: '#e2e8f0' }} placeholder="FACT-2025-001" />
+                  className={inputCls} placeholder="FACT-2025-001" />
               </div>
             </div>
 
             <div className="flex justify-end gap-3 pt-1">
               {editingId && (
                 <button type="button" onClick={() => { setEditingId(null); setForm({ ...emptyForm, sci_id: selectedSciId ?? '' }) }}
-                  className="px-4 py-2 text-sm font-medium rounded-lg border"
-                  style={{ borderColor: '#e2e8f0', color: '#6b7280' }}>
+                  className="btn-secondary">
                   Annuler
                 </button>
               )}
               <button type="submit" disabled={loading}
-                className="px-4 py-2 text-sm font-semibold rounded-lg text-white disabled:opacity-50"
-                style={{ backgroundColor: '#978A47' }}>
-                {loading ? '…' : editingId ? 'Mettre à jour' : '+ Enregistrer la charge'}
+                className="btn-primary">
+                {loading ? '…' : editingId ? 'Mettre à jour' : 'Enregistrer la charge'}
               </button>
             </div>
           </form>
@@ -277,78 +281,69 @@ function SaisieTab({
       )}
 
       {/* Liste */}
-      <div className="bg-white rounded-xl border overflow-hidden" style={{ borderColor: '#e2e8f0' }}>
-        <div className="px-5 py-3 border-b flex items-center justify-between" style={{ borderColor: '#e2e8f0', backgroundColor: '#faf9f7' }}>
-          <p className="text-xs font-semibold uppercase tracking-wide" style={{ color: '#9ca3af' }}>
+      <div className="card overflow-hidden">
+        <div className="px-5 py-3 border-b border-neutral-200 flex items-center justify-between bg-white">
+          <p className="text-[11px] font-semibold uppercase tracking-wide font-heading text-neutral-500">
             Charges enregistrées — {allCharges.length} entrée(s)
           </p>
         </div>
         {isLoading ? (
           <div className="flex justify-center py-12">
-            <div className="animate-spin rounded-full h-6 w-6 border-2 border-t-transparent" style={{ borderColor: '#978A47', borderTopColor: 'transparent' }} />
+            <Spinner size={24} />
           </div>
         ) : allCharges.length === 0 ? (
-          <div className="py-14 text-center">
-            <p style={{ fontSize: '36px' }}>🧾</p>
-            <p className="text-sm mt-2" style={{ color: '#9ca3af' }}>Aucune charge enregistrée</p>
-          </div>
+          <EmptyState title="Aucune charge enregistrée" />
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-sm">
+            <table className="table-akili">
               <thead>
-                <tr style={{ backgroundColor: '#faf9f7', borderBottom: '1px solid #ede9e6' }}>
+                <tr>
                   {['Année', 'Immeuble / Lot', 'Type', 'Libellé', 'Montant HT', 'TTC', 'Source', 'Actions'].map(h => (
-                    <th key={h} className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide"
-                      style={{ color: '#9ca3af' }}>{h}</th>
+                    <th key={h} className={NUM_HEADERS.has(h) ? '!text-right' : ''}>{h}</th>
                   ))}
                 </tr>
               </thead>
               <tbody>
                 {allCharges.map((c: any) => (
-                  <tr key={c.id} className="border-b" style={{ borderColor: '#f5f3f0' }}>
-                    <td className="px-4 py-3 text-xs font-semibold" style={{ color: '#1a1a1a' }}>
+                  <tr key={c.id} className="table-row-hover">
+                    <td className="px-4 py-3 text-xs font-semibold" style={{ color: '#111111' }}>
                       {c.periode_annee}{c.periode_mois ? ` / ${MOIS_FR[c.periode_mois]}` : ''}
                     </td>
-                    <td className="px-4 py-3 text-xs" style={{ color: '#374151' }}>
+                    <td className="px-4 py-3 text-xs" style={{ color: '#2B2B2B' }}>
                       <p className="font-medium">{c.immeuble_name ?? '—'}</p>
-                      {c.lot_code && <p style={{ color: '#9ca3af' }}>{c.lot_code}{c.lot_name ? ` ${c.lot_name}` : ''}</p>}
+                      {c.lot_code && <p style={{ color: '#6B6B6B' }}>{c.lot_code}{c.lot_name ? ` ${c.lot_name}` : ''}</p>}
                     </td>
                     <td className="px-4 py-3 text-xs">
-                      <span className="px-2 py-0.5 rounded-full font-medium"
-                        style={{ backgroundColor: '#F5F0DC', color: '#978A47' }}>
+                      <span className="badge-termine">
                         {TYPES_CHARGE.find(t => t.value === c.type_charge)?.label ?? c.type_charge}
                       </span>
                     </td>
-                    <td className="px-4 py-3 text-xs" style={{ color: '#374151' }}>
+                    <td className="px-4 py-3 text-xs" style={{ color: '#2B2B2B' }}>
                       <p>{c.libelle}</p>
-                      {c.reference && <p style={{ color: '#9ca3af' }}>{c.reference}</p>}
+                      {c.reference && <p style={{ color: '#6B6B6B' }}>{c.reference}</p>}
                     </td>
-                    <td className="px-4 py-3 text-xs text-right font-medium" style={{ color: '#374151' }}>
+                    <td className="px-4 py-3 text-xs num font-medium" style={{ color: '#2B2B2B' }}>
                       {fmt(parseFloat(c.montant_ht))}
                     </td>
-                    <td className="px-4 py-3 text-xs text-right font-semibold" style={{ color: '#1a1a1a' }}>
+                    <td className="px-4 py-3 text-xs num font-semibold" style={{ color: '#111111' }}>
                       {fmt(parseFloat(c.montant_ttc))}
                     </td>
                     <td className="px-4 py-3 text-xs">
-                      <span className="px-2 py-0.5 rounded-full font-medium"
-                        style={{
-                          backgroundColor: c.source === 'pennylane' ? '#ede9fe' : '#f0fdf4',
-                          color: c.source === 'pennylane' ? '#7c3aed' : '#16a34a',
-                        }}>
-                        {c.source === 'pennylane' ? '🏦 Pennylane' : '✏️ Manuel'}
+                      <span className="badge-termine">
+                        {c.source === 'pennylane' ? 'Pennylane' : 'Manuel'}
                       </span>
                     </td>
                     <td className="px-4 py-3">
                       <div className="flex items-center gap-3">
                         {canEdit && (
                           <button onClick={() => handleEdit(c)}
-                            className="text-xs font-medium" style={{ color: '#978A47' }}>
+                            className="text-xs link-gold">
                             Modifier
                           </button>
                         )}
                         {canDelete && (
                           <button onClick={() => handleDelete(c.id)}
-                            className="text-xs font-medium" style={{ color: '#ef4444' }}>
+                            className="btn-danger text-xs">
                             Supprimer
                           </button>
                         )}
@@ -485,16 +480,15 @@ function PennylaneTab({ immeubles, refetch }: { immeubles: any[], refetch: () =>
   return (
     <div className="space-y-4">
       {/* Sélection SCI + token */}
-      <div className="bg-white rounded-xl border p-5" style={{ borderColor: '#e2e8f0' }}>
-        <p className="text-xs font-semibold uppercase tracking-wide mb-3" style={{ color: '#9ca3af' }}>
+      <div className="card p-5">
+        <p className="text-[11px] font-semibold uppercase tracking-wide font-heading mb-3 text-neutral-500">
           Connexion Pennylane
         </p>
         <div className="flex flex-wrap gap-3 items-end mb-4">
           <div>
-            <label className="block text-xs font-semibold mb-1" style={{ color: '#374151' }}>SCI</label>
+            <label className="block text-xs font-semibold mb-1" style={{ color: '#2B2B2B' }}>SCI</label>
             <select value={sciId} onChange={e => handleSciChange(e.target.value ? Number(e.target.value) : '')}
-              className="border rounded-lg px-3 py-2 text-sm outline-none"
-              style={{ borderColor: '#e2e8f0', minWidth: '180px', backgroundColor: '#fff' }}>
+              className="input-field !w-auto" style={{ minWidth: '180px' }}>
               <option value="">— Choisir une SCI —</option>
               {sciList.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
             </select>
@@ -502,28 +496,27 @@ function PennylaneTab({ immeubles, refetch }: { immeubles: any[], refetch: () =>
           {sciId && !tokenStatus?.configured && (
             <>
               <div className="flex-1" style={{ minWidth: '200px' }}>
-                <label className="block text-xs font-semibold mb-1" style={{ color: '#374151' }}>Token API Pennylane</label>
+                <label className="block text-xs font-semibold mb-1" style={{ color: '#2B2B2B' }}>Token API Pennylane</label>
                 <input type="password" value={token} onChange={e => setToken(e.target.value)}
-                  className="w-full border rounded-lg px-3 py-2 text-sm outline-none"
-                  style={{ borderColor: '#e2e8f0' }} placeholder="eyJ…" />
+                  className="input-field" placeholder="eyJ…" />
               </div>
               <button onClick={handleSaveToken} disabled={tokenLoading || !token.trim()}
-                className="px-4 py-2 text-sm font-semibold rounded-lg text-white disabled:opacity-50"
-                style={{ backgroundColor: '#1a1a1a' }}>
+                className="btn-secondary">
                 {tokenLoading ? '…' : 'Enregistrer'}
               </button>
             </>
           )}
           {tokenStatus?.configured && (
             <div className="flex items-center gap-3">
-              <span className="text-xs px-3 py-1.5 rounded-full font-semibold"
-                style={{ backgroundColor: '#dcfce7', color: '#16a34a' }}>
-                ✅ Connecté — {tokenStatus.sci_name}
+              <span className="badge-actif gap-1">
+                <CheckCircle2 size={12} strokeWidth={1.5} aria-hidden /> Connecté — {tokenStatus.sci_name}{tokenStatus.mode === 'cabinet' ? ' (via le cabinet)' : ''}
               </span>
-              <button onClick={handleDeleteToken}
-                className="text-xs font-medium" style={{ color: '#ef4444' }}>
-                Déconnecter
-              </button>
+              {tokenStatus.mode !== 'cabinet' && (
+                <button onClick={handleDeleteToken}
+                  className="btn-danger text-xs">
+                  Déconnecter
+                </button>
+              )}
             </div>
           )}
         </div>
@@ -531,17 +524,15 @@ function PennylaneTab({ immeubles, refetch }: { immeubles: any[], refetch: () =>
         {tokenStatus?.configured && (
           <div className="flex items-center gap-3">
             <div>
-              <label className="block text-xs font-semibold mb-1" style={{ color: '#374151' }}>Année à imputer</label>
+              <label className="block text-xs font-semibold mb-1" style={{ color: '#2B2B2B' }}>Année à imputer</label>
               <input type="number" min="2020" max="2099" value={periodeAnnee}
                 onChange={e => setPeriodeAnnee(Number(e.target.value))}
-                className="border rounded-lg px-3 py-2 text-sm outline-none w-24"
-                style={{ borderColor: '#e2e8f0' }} />
+                className="input-field !w-24" />
             </div>
             <div className="mt-5">
               <button onClick={() => fetchTransactions()} disabled={txLoading}
-                className="flex items-center gap-2 px-4 py-2 text-sm font-semibold rounded-lg text-white disabled:opacity-50"
-                style={{ backgroundColor: '#978A47' }}>
-                {txLoading ? '⏳ Chargement…' : '🏦 Charger les dépenses Pennylane'}
+                className="btn-primary">
+                <Landmark size={16} strokeWidth={1.5} aria-hidden /> {txLoading ? 'Chargement…' : 'Charger les dépenses Pennylane'}
               </button>
             </div>
           </div>
@@ -550,24 +541,23 @@ function PennylaneTab({ immeubles, refetch }: { immeubles: any[], refetch: () =>
 
       {/* Transactions */}
       {transactions.length > 0 && (
-        <div className="bg-white rounded-xl border overflow-hidden" style={{ borderColor: '#e2e8f0' }}>
-          <div className="px-5 py-3 border-b flex items-center justify-between" style={{ borderColor: '#e2e8f0', backgroundColor: '#faf9f7' }}>
-            <p className="text-xs font-semibold uppercase tracking-wide" style={{ color: '#9ca3af' }}>
+        <div className="card overflow-hidden">
+          <div className="px-5 py-3 border-b border-neutral-200 flex items-center justify-between bg-white">
+            <p className="text-[11px] font-semibold uppercase tracking-wide font-heading text-neutral-500">
               {transactions.length} transaction(s) — sélectionnez les immeubles à associer
             </p>
             <button onClick={handleImportBatch} disabled={importing}
-              className="px-4 py-2 text-sm font-semibold rounded-lg text-white disabled:opacity-50"
-              style={{ backgroundColor: '#1a1a1a' }}>
-              {importing ? '⏳ Import…' : `📥 Importer tout (${transactions.filter(t => !t.already_imported).length})`}
+              className="btn-secondary">
+              <Download size={16} strokeWidth={1.5} aria-hidden />
+              {importing ? 'Import…' : `Importer tout (${transactions.filter(t => !t.already_imported).length})`}
             </button>
           </div>
           <div className="overflow-x-auto">
-            <table className="w-full text-sm">
+            <table className="table-akili">
               <thead>
-                <tr style={{ backgroundColor: '#faf9f7', borderBottom: '1px solid #ede9e6' }}>
+                <tr>
                   {['Date', 'Tiers / Libellé', 'Montant', 'Immeuble', 'Type', 'Statut'].map(h => (
-                    <th key={h} className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide"
-                      style={{ color: '#9ca3af' }}>{h}</th>
+                    <th key={h} className={NUM_HEADERS.has(h) ? '!text-right' : ''}>{h}</th>
                   ))}
                 </tr>
               </thead>
@@ -575,15 +565,15 @@ function PennylaneTab({ immeubles, refetch }: { immeubles: any[], refetch: () =>
                 {transactions.map(tx => {
                   const override = matchOverrides[tx.id] ?? {}
                   return (
-                    <tr key={tx.id} className="border-b" style={{ borderColor: '#f5f3f0', opacity: tx.already_imported ? 0.4 : 1 }}>
-                      <td className="px-4 py-3 text-xs" style={{ color: '#6b7280' }}>
+                    <tr key={tx.id} style={{ opacity: tx.already_imported ? 0.4 : 1 }}>
+                      <td className="px-4 py-3 text-xs" style={{ color: '#6B6B6B' }}>
                         {tx.date ? new Date(tx.date).toLocaleDateString('fr-FR') : '—'}
                       </td>
                       <td className="px-4 py-3 text-xs">
-                        <p className="font-semibold" style={{ color: '#1a1a1a' }}>{tx.thirdparty || '—'}</p>
-                        <p style={{ color: '#9ca3af' }}>{tx.label}</p>
+                        <p className="font-semibold" style={{ color: '#111111' }}>{tx.thirdparty || '—'}</p>
+                        <p style={{ color: '#6B6B6B' }}>{tx.label}</p>
                       </td>
-                      <td className="px-4 py-3 text-xs font-semibold text-right" style={{ color: '#dc2626' }}>
+                      <td className="px-4 py-3 text-xs font-semibold num" style={{ color: '#111111' }}>
                         {fmt(Math.abs(tx.amount))}
                       </td>
                       <td className="px-4 py-3 text-xs" style={{ minWidth: '160px' }}>
@@ -594,8 +584,7 @@ function PennylaneTab({ immeubles, refetch }: { immeubles: any[], refetch: () =>
                             [tx.id]: { ...prev[tx.id], immeuble_id: e.target.value },
                           }))}
                           disabled={tx.already_imported}
-                          className="w-full border rounded px-2 py-1 text-xs outline-none"
-                          style={{ borderColor: '#e2e8f0', backgroundColor: '#fff' }}>
+                          className="input-field !px-2 !py-1 !text-xs">
                           <option value="">— Non imputé —</option>
                           {immeubles.map((im: any) => (
                             <option key={im.id} value={im.id}>{im.name}</option>
@@ -610,18 +599,15 @@ function PennylaneTab({ immeubles, refetch }: { immeubles: any[], refetch: () =>
                             [tx.id]: { ...prev[tx.id], type_charge: e.target.value },
                           }))}
                           disabled={tx.already_imported}
-                          className="w-full border rounded px-2 py-1 text-xs outline-none"
-                          style={{ borderColor: '#e2e8f0', backgroundColor: '#fff' }}>
+                          className="input-field !px-2 !py-1 !text-xs">
                           {TYPES_CHARGE.map(t => <option key={t.value} value={t.value}>{t.label}</option>)}
                         </select>
                       </td>
                       <td className="px-4 py-3 text-xs">
                         {tx.already_imported ? (
-                          <span className="px-2 py-0.5 rounded-full font-medium"
-                            style={{ backgroundColor: '#f1f5f9', color: '#94a3b8' }}>Déjà importé</span>
+                          <span className="badge-termine">Déjà importé</span>
                         ) : (
-                          <span className="px-2 py-0.5 rounded-full font-medium"
-                            style={{ backgroundColor: '#dcfce7', color: '#16a34a' }}>À importer</span>
+                          <span className="badge-info">À importer</span>
                         )}
                       </td>
                     </tr>
@@ -631,9 +617,9 @@ function PennylaneTab({ immeubles, refetch }: { immeubles: any[], refetch: () =>
             </table>
           </div>
           {hasMore && (
-            <div className="p-4 text-center border-t" style={{ borderColor: '#f0f0f0' }}>
+            <div className="p-4 text-center border-t border-neutral-200">
               <button onClick={() => fetchTransactions(cursor)} disabled={txLoading}
-                className="text-sm font-medium" style={{ color: '#978A47' }}>
+                className="text-sm link-gold">
                 {txLoading ? 'Chargement…' : 'Charger plus'}
               </button>
             </div>
@@ -684,33 +670,30 @@ function RegularisationTab({ immeubles }: { immeubles: any[] }) {
   return (
     <div className="space-y-4">
       {/* Filtres */}
-      <div className="bg-white rounded-xl border p-5" style={{ borderColor: '#e2e8f0' }}>
+      <div className="card p-5">
         <div className="flex flex-wrap gap-4 items-end">
           <div>
-            <label className="block text-xs font-semibold mb-1" style={{ color: '#374151' }}>Année de régularisation</label>
+            <label className="block text-xs font-semibold mb-1" style={{ color: '#2B2B2B' }}>Année de régularisation</label>
             <input type="number" min="2020" max="2099" value={annee}
               onChange={e => setAnnee(Number(e.target.value))}
-              className="border rounded-lg px-3 py-2 text-sm outline-none w-24"
-              style={{ borderColor: '#e2e8f0' }} />
+              className="input-field !w-24" />
           </div>
           <div>
-            <label className="block text-xs font-semibold mb-1" style={{ color: '#374151' }}>Immeuble</label>
+            <label className="block text-xs font-semibold mb-1" style={{ color: '#2B2B2B' }}>Immeuble</label>
             <select value={immeubleId} onChange={e => setImmeubleId(e.target.value)}
-              className="border rounded-lg px-3 py-2 text-sm outline-none"
-              style={{ borderColor: '#e2e8f0', minWidth: '180px', backgroundColor: '#fff' }}>
+              className="input-field !w-auto" style={{ minWidth: '180px' }}>
               <option value="">Tous les immeubles</option>
               {immeubles.map((im: any) => <option key={im.id} value={im.id}>{im.name}</option>)}
             </select>
           </div>
           <button onClick={handleCalculer} disabled={isLoading}
-            className="flex items-center gap-2 px-5 py-2 text-sm font-semibold rounded-lg text-white disabled:opacity-50"
-            style={{ backgroundColor: '#0f172a' }}>
-            {isLoading ? '⏳ Calcul…' : '⚖️ Calculer la régularisation'}
+            className="btn-primary">
+            <Scale size={16} strokeWidth={1.5} aria-hidden /> {isLoading ? 'Calcul…' : 'Calculer la régularisation'}
           </button>
         </div>
 
         {data && (
-          <p className="text-xs mt-3" style={{ color: '#9ca3af' }}>
+          <p className="text-xs mt-3" style={{ color: '#6B6B6B' }}>
             Résultat basé sur les baux actifs en {annee} et les charges enregistrées pour cette année.
             Répartition des charges d'immeuble au <strong>prorata des surfaces</strong>.
           </p>
@@ -720,26 +703,18 @@ function RegularisationTab({ immeubles }: { immeubles: any[] }) {
       {/* KPIs */}
       {data && (
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-          {[
-            { label: 'Provisions payées', value: fmt(kpis.total_provisions), color: '#2563eb', emoji: '💳' },
-            { label: 'Charges réelles', value: fmt(kpis.total_charges), color: '#d97706', emoji: '🧾' },
-            { label: 'Solde global', value: fmt(kpis.total_solde), color: kpis.total_solde > 0 ? '#dc2626' : '#16a34a', emoji: kpis.total_solde > 0 ? '⚠️' : '✅' },
-            { label: 'À rembourser', value: `${kpis.nb_remboursements ?? 0} locataires`, color: '#16a34a', emoji: '💸' },
-          ].map(k => (
-            <div key={k.label} className="bg-white rounded-xl border p-4" style={{ borderColor: '#e2e8f0', borderLeft: `4px solid ${k.color}` }}>
-              <p className="text-xs font-semibold uppercase tracking-wide mb-1" style={{ color: k.color }}>{k.label}</p>
-              <p className="text-lg font-bold" style={{ color: '#0f172a' }}>{k.value}</p>
-              <p style={{ fontSize: '20px' }}>{k.emoji}</p>
-            </div>
-          ))}
+          <KpiTile label="Provisions payées" value={fmt(kpis.total_provisions)} />
+          <KpiTile label="Charges réelles" value={fmt(kpis.total_charges)} />
+          <KpiTile label="Solde global" value={fmt(kpis.total_solde)}
+            hint={kpis.total_solde > 0 ? 'Complément à appeler' : 'Pas de complément'} />
+          <KpiTile label="À rembourser" value={`${kpis.nb_remboursements ?? 0} locataires`} />
         </div>
       )}
 
       {/* Tableau par immeuble */}
       {queried && !isLoading && groups.length === 0 && (
-        <div className="bg-white rounded-xl border p-12 text-center" style={{ borderColor: '#e2e8f0' }}>
-          <p style={{ fontSize: '36px' }}>📋</p>
-          <p className="text-sm mt-2" style={{ color: '#9ca3af' }}>Aucun bail actif trouvé pour {annee}</p>
+        <div className="card">
+          <EmptyState title={`Aucun bail actif trouvé pour ${annee}`} />
         </div>
       )}
 
@@ -748,66 +723,57 @@ function RegularisationTab({ immeubles }: { immeubles: any[] }) {
         const totalCharge = group.items.reduce((s: number, l: any) => s + l.charges_reelles, 0)
         const totalSolde  = group.items.reduce((s: number, l: any) => s + l.solde, 0)
         return (
-          <div key={group.name} className="bg-white rounded-xl border overflow-hidden" style={{ borderColor: '#e2e8f0' }}>
-            <div className="px-5 py-3 flex items-center gap-3"
-              style={{ backgroundColor: '#EEF2FF', borderBottom: '2px solid #93c5fd' }}>
-              <span style={{ fontSize: '16px' }}>🏢</span>
-              <span className="font-bold text-sm" style={{ color: '#1e3a5f' }}>{group.name}</span>
-              <span className="text-xs ml-auto font-semibold"
-                style={{ color: totalSolde > 0.01 ? '#dc2626' : '#16a34a' }}>
+          <div key={group.name} className="card overflow-hidden">
+            <div className="px-5 py-3 flex items-center gap-3 border-b border-neutral-200 bg-white">
+              <span className="w-[3px] h-4 bg-akili-gold" aria-hidden />
+              <span className="section-title text-sm">{group.name}</span>
+              <span className="text-xs ml-auto font-semibold tabular-nums"
+                style={{ color: totalSolde > 0.01 ? '#B3261E' : '#111111' }}>
                 Solde : {totalSolde > 0.01 ? `+${fmt(totalSolde)}` : fmt(totalSolde)}
               </span>
             </div>
             <div className="overflow-x-auto">
-              <table className="w-full text-sm">
+              <table className="table-akili">
                 <thead>
-                  <tr style={{ backgroundColor: '#f8fafc' }}>
+                  <tr>
                     {['Lot', 'Locataire', 'Charges/mois', 'Mois actifs', 'Provisions', 'Charges réelles', 'Solde', 'Type'].map(h => (
-                      <th key={h} className="px-4 py-2.5 text-xs font-semibold text-right first:text-left"
-                        style={{ color: '#64748b' }}>{h}</th>
+                      <th key={h} className={NUM_HEADERS.has(h) ? '!text-right' : h === 'Type' ? '!text-center' : ''}>{h}</th>
                     ))}
                   </tr>
                 </thead>
                 <tbody>
                   {group.items.map((l: any) => (
-                    <tr key={l.bail_id} className="border-t"
-                      style={{
-                        borderColor: '#f1f5f9',
-                        backgroundColor: l.type === 'complement' ? '#fff5f5' : l.type === 'remboursement' ? '#f0fdf4' : '#fff',
-                      }}>
+                    <tr key={l.bail_id} className="table-row-hover">
                       <td className="px-4 py-3 text-xs">
-                        <p className="font-semibold" style={{ color: '#0f172a' }}>{l.lot_code}</p>
-                        {l.lot_name && <p style={{ color: '#94a3b8' }}>{l.lot_name}</p>}
+                        <p className="font-semibold" style={{ color: '#111111' }}>{l.lot_code}</p>
+                        {l.lot_name && <p style={{ color: '#A3A3A3' }}>{l.lot_name}</p>}
                       </td>
                       <td className="px-4 py-3 text-xs">
-                        <p style={{ color: '#374151' }}>{l.locataire_nom}</p>
-                        {l.locataire_email && <p style={{ color: '#94a3b8' }}>{l.locataire_email}</p>}
+                        <p style={{ color: '#2B2B2B' }}>{l.locataire_nom}</p>
+                        {l.locataire_email && <p style={{ color: '#A3A3A3' }}>{l.locataire_email}</p>}
                       </td>
-                      <td className="px-4 py-3 text-xs text-right" style={{ color: '#374151' }}>{fmt(l.charges_ht_mensuel)}</td>
-                      <td className="px-4 py-3 text-xs text-right" style={{ color: '#64748b' }}>{l.nb_mois} mois</td>
-                      <td className="px-4 py-3 text-xs text-right font-semibold" style={{ color: '#2563eb' }}>{fmt(l.provisions)}</td>
-                      <td className="px-4 py-3 text-xs text-right font-semibold" style={{ color: '#d97706' }}>{fmt(l.charges_reelles)}</td>
-                      <td className="px-4 py-3 text-xs text-right font-bold"
-                        style={{ color: l.solde > 0.01 ? '#dc2626' : l.solde < -0.01 ? '#16a34a' : '#6b7280' }}>
+                      <td className="px-4 py-3 text-xs num" style={{ color: '#2B2B2B' }}>{fmt(l.charges_ht_mensuel)}</td>
+                      <td className="px-4 py-3 text-xs num" style={{ color: '#6B6B6B' }}>{l.nb_mois} mois</td>
+                      <td className="px-4 py-3 text-xs num" style={{ color: '#111111' }}>{fmt(l.provisions)}</td>
+                      <td className="px-4 py-3 text-xs num" style={{ color: '#111111' }}>{fmt(l.charges_reelles)}</td>
+                      <td className="px-4 py-3 text-xs num font-semibold"
+                        style={{ color: l.solde > 0.01 ? '#B3261E' : '#111111' }}>
                         {l.solde > 0.01 ? `+${fmt(l.solde)}` : fmt(l.solde)}
                       </td>
                       <td className="px-4 py-3 text-xs text-center">
                         {l.type === 'complement' && (
-                          <span className="px-2 py-0.5 rounded-full font-semibold"
-                            style={{ backgroundColor: '#fee2e2', color: '#dc2626' }}>
-                            ⬆️ Complément
+                          <span className="badge-erreur">
+                            Complément
                           </span>
                         )}
                         {l.type === 'remboursement' && (
-                          <span className="px-2 py-0.5 rounded-full font-semibold"
-                            style={{ backgroundColor: '#dcfce7', color: '#16a34a' }}>
-                            ⬇️ Remboursement
+                          <span className="badge-actif">
+                            Remboursement
                           </span>
                         )}
                         {l.type === 'equilibre' && (
-                          <span className="px-2 py-0.5 rounded-full font-semibold"
-                            style={{ backgroundColor: '#f1f5f9', color: '#64748b' }}>
-                            ⚖️ Équilibre
+                          <span className="badge-termine">
+                            Équilibre
                           </span>
                         )}
                       </td>
@@ -815,14 +781,14 @@ function RegularisationTab({ immeubles }: { immeubles: any[] }) {
                   ))}
                 </tbody>
                 <tfoot>
-                  <tr style={{ backgroundColor: '#f8fafc', borderTop: '2px solid #e2e8f0' }}>
-                    <td colSpan={4} className="px-4 py-2.5 text-xs font-bold" style={{ color: '#374151' }}>
+                  <tr style={{ backgroundColor: '#F8F5EC', borderTop: '1px solid #E5E5E5' }}>
+                    <td colSpan={4} className="px-4 py-2.5 text-xs font-semibold font-heading" style={{ color: '#111111' }}>
                       Sous-total {group.name}
                     </td>
-                    <td className="px-4 py-2.5 text-xs font-bold text-right" style={{ color: '#2563eb' }}>{fmt(totalProv)}</td>
-                    <td className="px-4 py-2.5 text-xs font-bold text-right" style={{ color: '#d97706' }}>{fmt(totalCharge)}</td>
-                    <td className="px-4 py-2.5 text-xs font-bold text-right"
-                      style={{ color: totalSolde > 0.01 ? '#dc2626' : '#16a34a' }}>
+                    <td className="px-4 py-2.5 text-xs font-semibold text-right tabular-nums" style={{ color: '#111111' }}>{fmt(totalProv)}</td>
+                    <td className="px-4 py-2.5 text-xs font-semibold text-right tabular-nums" style={{ color: '#111111' }}>{fmt(totalCharge)}</td>
+                    <td className="px-4 py-2.5 text-xs font-semibold text-right tabular-nums"
+                      style={{ color: totalSolde > 0.01 ? '#B3261E' : '#111111' }}>
                       {totalSolde > 0.01 ? `+${fmt(totalSolde)}` : fmt(totalSolde)}
                     </td>
                     <td />
@@ -853,36 +819,27 @@ export default function RegularisationCharges() {
     queryClient.invalidateQueries({ queryKey: ['charges-reelles'] })
   }
 
-  const TABS: { key: Tab; label: string; emoji: string }[] = [
-    { key: 'saisie',         label: 'Saisie manuelle', emoji: '✏️' },
-    { key: 'pennylane',      label: 'Import Pennylane', emoji: '🏦' },
-    { key: 'regularisation', label: 'Régularisation',  emoji: '⚖️' },
+  const TABS: { key: Tab; label: string }[] = [
+    { key: 'saisie',         label: 'Saisie manuelle' },
+    { key: 'pennylane',      label: 'Import Pennylane' },
+    { key: 'regularisation', label: 'Régularisation' },
   ]
 
   return (
     <div>
-      {/* En-tête */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
-        <div>
-          <h1 className="text-2xl font-bold" style={{ color: '#0f172a' }}>Régularisation de charges</h1>
-          <p className="text-sm mt-1" style={{ color: '#64748b' }}>
-            Saisie des charges réelles · Import Pennylane · Calcul du solde par locataire
-          </p>
-        </div>
-      </div>
+      <PageHeader
+        title="Régularisation de charges"
+        subtitle="Saisie des charges réelles · Import Pennylane · Calcul du solde par locataire"
+      />
 
-      {/* Tabs */}
-      <div className="flex gap-1 mb-5 bg-white border rounded-xl p-1" style={{ borderColor: '#e2e8f0', width: 'fit-content' }}>
+      <div className="flex gap-1 mb-5 border-b border-neutral-200">
         {TABS.map(t => (
           <button
             key={t.key}
             onClick={() => setTab(t.key)}
-            className="flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-medium transition-all"
-            style={{
-              backgroundColor: tab === t.key ? '#0f172a' : 'transparent',
-              color: tab === t.key ? '#fff' : '#6b7280',
-            }}>
-            {t.emoji} {t.label}
+            className={`px-4 py-2.5 transition-colors ${tab === t.key ? 'tab-active' : 'tab-inactive'}`}
+            style={{ marginBottom: '-1px' }}>
+            {t.label}
           </button>
         ))}
       </div>

@@ -6,7 +6,7 @@ import { AuthRequest } from '../middleware/auth.middleware';
 export const getAllTenants = async (req: AuthRequest, res: Response) => {
   try {
     const result = await pool.query(
-      `SELECT t.id, t.name, t.slug, t.is_active, t.created_at,
+      `SELECT t.id, t.name, t.slug, t.is_active, t.created_at, t.connecteur_claude, (t.logo IS NOT NULL) AS logo_present, t.logo_maj,
               COUNT(DISTINCT u.id) AS nb_users,
               COUNT(DISTINCT s.id) AS nb_sci
        FROM tenants t

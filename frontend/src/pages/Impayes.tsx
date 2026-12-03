@@ -4,6 +4,8 @@ import toast from 'react-hot-toast'
 import { impayesAPI, notificationsAPI } from '../services/api'
 import Protect from '../components/Protect'
 import QuittancesEnAttente from '../components/QuittancesEnAttente'
+import { ChevronDown, ChevronRight, Mail } from 'lucide-react'
+import { PageHeader, KpiTile, EmptyState, Spinner, StatusBadge, fmtMontant, fmtNombre, fmtPourcent } from '../components/ui'
 
 type Filter = 'tous' | 'j7' | 'j14' | 'j15plus'
 type RelanceType = 'relance1' | 'relance2' | 'mise_en_demeure'
@@ -15,11 +17,9 @@ const RELANCE_LABELS: Record<RelanceType, string> = {
 }
 
 function RetardBadge({ jours }: { jours: number }) {
-  if (jours <= 0) return <span className="text-xs font-medium" style={{ color: '#16a34a' }}>✅ À jour</span>
-  if (jours <= 7)  return <span className="text-xs px-2 py-0.5 rounded-full font-medium"
-    style={{ backgroundColor: '#fef9c3', color: '#a16207' }}>🟡 J+{jours}</span>
-  return <span className="text-xs px-2 py-0.5 rounded-full font-medium"
-    style={{ backgroundColor: '#fee2e2', color: '#dc2626' }}>🔴 J+{jours}</span>
+  if (jours <= 0) return <StatusBadge statut="succes">À jour</StatusBadge>
+  if (jours <= 7)  return <StatusBadge statut="attention">J+{jours}</StatusBadge>
+  return <StatusBadge statut="erreur">J+{jours}</StatusBadge>
 }
 
 interface RelanceModalProps {
@@ -48,7 +48,7 @@ function RelanceModal({ bail, onClose, onSuccess }: RelanceModalProps) {
       if (sendEmail) {
         try {
           await notificationsAPI.envoyerRelance(bail.bail_id, typeMap[type])
-          toast.success('Relance enregistrée et email envoyé ✉️')
+          toast.success('Relance enregistrée et email envoyé')
         } catch (emailErr: any) {
           toast.success('Relance enregistrée')
           toast.error('Email non envoyé : ' + (emailErr.response?.data?.error || 'erreur SMTP'))
@@ -65,30 +65,29 @@ function RelanceModal({ bail, onClose, onSuccess }: RelanceModalProps) {
     }
   }
 
-  const inputCls = 'w-full border rounded-lg px-3 py-2 text-sm outline-none transition-colors focus:border-stone-400'
+  const inputCls = 'input-field'
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4"
       style={{ backgroundColor: 'rgba(0,0,0,0.4)' }}>
-      <div className="bg-white rounded-2xl shadow-xl w-full max-w-md p-6" onClick={e => e.stopPropagation()}>
-        <h2 className="text-base font-bold mb-1" style={{ color: '#1a1a1a' }}>Enregistrer une relance</h2>
-        <p className="text-xs mb-5" style={{ color: '#9ca3af' }}>
+      <div className="bg-white rounded shadow-xl w-full max-w-md p-6" onClick={e => e.stopPropagation()}>
+        <h2 className="text-base font-bold mb-1" style={{ color: '#111111' }}>Enregistrer une relance</h2>
+        <p className="text-xs mb-5" style={{ color: '#6B6B6B' }}>
           {bail.locataire_nom} · {bail.lot_code} · Solde:{' '}
-          <strong style={{ color: '#dc2626' }}>
-            {parseFloat(bail.solde).toLocaleString('fr-FR', { style: 'currency', currency: 'EUR' })}
+          <strong style={{ color: '#B3261E' }}>
+            {fmtMontant(parseFloat(bail.solde))}
           </strong>
         </p>
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
-            <label className="block text-xs font-semibold mb-1" style={{ color: '#374151' }}>
+            <label className="block text-xs font-semibold mb-1" style={{ color: '#2B2B2B' }}>
               Type de relance
             </label>
             <select
               value={type}
               onChange={e => setType(e.target.value as RelanceType)}
               className={inputCls}
-              style={{ borderColor: '#e2e8f0', color: '#1a1a1a', backgroundColor: '#fff' }}
             >
               {(Object.entries(RELANCE_LABELS) as [RelanceType, string][]).map(([v, l]) => (
                 <option key={v} value={v}>{l}</option>
@@ -96,14 +95,14 @@ function RelanceModal({ bail, onClose, onSuccess }: RelanceModalProps) {
             </select>
           </div>
           <div>
-            <label className="block text-xs font-semibold mb-1" style={{ color: '#374151' }}>Notes</label>
+            <label className="block text-xs font-semibold mb-1" style={{ color: '#2B2B2B' }}>Notes</label>
             <textarea
               rows={3}
               placeholder="Contact, canal utilisé, réponse du locataire..."
               value={notes}
               onChange={e => setNotes(e.target.value)}
               className={inputCls}
-              style={{ borderColor: '#e2e8f0', color: '#1a1a1a', resize: 'vertical' }}
+              style={{ resize: 'vertical' }}
             />
           </div>
           <label className="flex items-center gap-2 cursor-pointer select-none">
@@ -111,23 +110,20 @@ function RelanceModal({ bail, onClose, onSuccess }: RelanceModalProps) {
               type="checkbox"
               checked={sendEmail}
               onChange={e => setSendEmail(e.target.checked)}
-              className="w-4 h-4 rounded"
-              style={{ accentColor: '#0f172a' }}
+              className="w-4 h-4"
             />
-            <span className="text-sm" style={{ color: '#374151' }}>
-              ✉️ Envoyer par email au locataire
+            <span className="inline-flex items-center gap-1.5 text-sm" style={{ color: '#2B2B2B' }}>
+              <Mail size={16} strokeWidth={1.5} className="text-neutral-700" aria-hidden /> Envoyer par email au locataire
             </span>
           </label>
 
           <div className="flex justify-end gap-3 pt-1">
             <button type="button" onClick={onClose}
-              className="px-4 py-2 text-sm font-medium rounded-lg border"
-              style={{ borderColor: '#e2e8f0', color: '#6b7280' }}>
+              className="btn-secondary">
               Annuler
             </button>
             <button type="submit" disabled={loading}
-              className="px-4 py-2 text-sm font-medium rounded-lg text-white disabled:opacity-50"
-              style={{ backgroundColor: '#1a1a1a' }}>
+              className="btn-primary">
               {loading ? '…' : 'Enregistrer'}
             </button>
           </div>
@@ -181,50 +177,19 @@ export default function Impayes() {
     { id: 'j15plus', label: '+15 jours' },
   ]
 
-  const formatEur = (val: any) =>
-    parseFloat(val || 0).toLocaleString('fr-FR', { style: 'currency', currency: 'EUR' })
+  const formatEur = (val: any) => fmtMontant(parseFloat(val || 0))
 
   return (
-    <div className="p-4 sm:p-8 max-w-7xl mx-auto">
-      {/* Header */}
-      <div className="mb-6">
-        <h1 className="text-2xl font-bold" style={{ color: '#1a1a1a' }}>Impayés</h1>
-        <p className="text-sm mt-0.5" style={{ color: '#9ca3af' }}>
-          Soldes en attente — mis à jour en temps réel
-        </p>
-      </div>
+    <div>
+      <PageHeader title="Impayés" subtitle="Soldes en attente, mis à jour en temps réel" />
 
-      {/* KPI Cards */}
+      {/* Indicateurs */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-8">
-        <div className="bg-white rounded-xl border p-5" style={{ borderColor: '#e2e8f0' }}>
-          <p className="text-xs font-semibold uppercase tracking-wide mb-1" style={{ color: '#9ca3af' }}>
-            Total impayés
-          </p>
-          <p className="text-2xl font-bold" style={{ color: '#dc2626' }}>
-            {isLoading ? '…' : formatEur(kpis.total_impayes)}
-          </p>
-        </div>
-        <div className="bg-white rounded-xl border p-5" style={{ borderColor: '#e2e8f0' }}>
-          <p className="text-xs font-semibold uppercase tracking-wide mb-1" style={{ color: '#9ca3af' }}>
-            Locataires en retard
-          </p>
-          <p className="text-2xl font-bold" style={{ color: '#1a1a1a' }}>
-            {isLoading ? '…' : kpis.nb_en_retard}
-            <span className="text-sm font-normal ml-1" style={{ color: '#9ca3af' }}>
-              / {kpis.total_baux}
-            </span>
-          </p>
-        </div>
-        <div className="bg-white rounded-xl border p-5" style={{ borderColor: '#e2e8f0' }}>
-          <p className="text-xs font-semibold uppercase tracking-wide mb-1" style={{ color: '#9ca3af' }}>
-            Taux de recouvrement
-          </p>
-          <p className="text-2xl font-bold" style={{ color: '#978A47' }}>
-            {isLoading || kpis.total_baux === 0 ? '—' : (
-              `${Math.round((1 - kpis.nb_en_retard / kpis.total_baux) * 100)} %`
-            )}
-          </p>
-        </div>
+        <KpiTile label="Total impayés" value={isLoading ? '…' : formatEur(kpis.total_impayes)} />
+        <KpiTile label="Locataires en retard"
+          value={isLoading ? '…' : <>{fmtNombre(kpis.nb_en_retard)}<span className="text-sm font-normal ml-1 text-neutral-500">/ {fmtNombre(kpis.total_baux)}</span></>} />
+        <KpiTile label="Taux de recouvrement"
+          value={isLoading || kpis.total_baux === 0 ? '—' : fmtPourcent((1 - kpis.nb_en_retard / kpis.total_baux) * 100, 0)} />
       </div>
 
       {/* Filters */}
@@ -233,12 +198,8 @@ export default function Impayes() {
           <button
             key={f.id}
             onClick={() => setFilter(f.id)}
-            className="px-4 py-1.5 rounded-full text-xs font-semibold border transition-colors"
-            style={{
-              backgroundColor: filter === f.id ? '#978A47' : '#fff',
-              color:           filter === f.id ? '#fff'    : '#6b7280',
-              borderColor:     filter === f.id ? '#978A47' : '#e2e8f0',
-            }}
+            className={`px-3 py-1.5 rounded-sm text-xs font-medium border transition-colors ${
+              filter === f.id ? 'bg-black text-white border-black' : 'bg-white text-neutral-600 border-neutral-200 hover:border-neutral-400'}`}
           >
             {f.label}
           </button>
@@ -246,27 +207,22 @@ export default function Impayes() {
       </div>
 
       {/* Table */}
-      <div className="bg-white rounded-xl border overflow-hidden" style={{ borderColor: '#e2e8f0' }}>
+      <div className="card overflow-hidden">
         {isLoading ? (
           <div className="flex justify-center py-16">
-            <div className="animate-spin rounded-full h-8 w-8 border-2 border-t-transparent"
-              style={{ borderColor: '#978A47', borderTopColor: 'transparent' }} />
+            <Spinner />
           </div>
         ) : filtered.length === 0 ? (
-          <div className="flex flex-col items-center justify-center py-16 gap-3">
-            <span style={{ fontSize: '40px' }}>✅</span>
-            <p className="text-sm font-medium" style={{ color: '#1a1a1a' }}>Aucun impayé</p>
-            <p className="text-xs" style={{ color: '#9ca3af' }}>Tous les loyers sont à jour pour ce filtre</p>
-          </div>
+          <EmptyState title="Aucun impayé" hint="Tous les loyers sont à jour pour ce filtre" />
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-sm">
+            <table className="table-akili">
               <thead>
-                <tr style={{ backgroundColor: '#faf9f7', borderBottom: '1px solid #ede9e6' }}>
-                  <th className="px-4 py-3 w-8" />
+                <tr>
+                  <th className="w-8" />
                   {['Locataire', 'Lot', 'Loyer mensuel', 'Total dû', 'Payé', 'Solde', 'Retard', 'Dernière relance', 'Actions'].map(h => (
-                    <th key={h} className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide whitespace-nowrap"
-                      style={{ color: '#9ca3af' }}>{h}</th>
+                    <th key={h} className={['Loyer mensuel', 'Total dû', 'Payé', 'Solde'].includes(h) ? 'num' : ''}
+                      style={['Loyer mensuel', 'Total dû', 'Payé', 'Solde'].includes(h) ? { textAlign: 'right' } : undefined}>{h}</th>
                   ))}
                 </tr>
               </thead>
@@ -278,54 +234,48 @@ export default function Impayes() {
 
                   return (
                     <>
-                      <tr key={b.bail_id} className="border-b" style={{ borderColor: isOpen ? '#e2e8f0' : '#f5f3f0', backgroundColor: isOpen ? '#faf9f7' : undefined }}>
+                      <tr key={b.bail_id} className="table-row-hover" style={{ backgroundColor: isOpen ? '#F8F5EC' : undefined }}>
                         {/* Bouton expand */}
                         <td className="px-3 py-3">
                           {solde > 0 && (
                             <button
                               onClick={() => toggleExpanded(b.bail_id)}
-                              className="flex items-center justify-center w-6 h-6 rounded-full border transition-all"
-                              style={{
-                                borderColor: isOpen ? '#978A47' : '#e2e8f0',
-                                backgroundColor: isOpen ? '#978A47' : '#fff',
-                                color: isOpen ? '#fff' : '#6b7280',
-                              }}
+                              className={`flex items-center justify-center w-6 h-6 rounded-sm border transition-colors ${
+                                isOpen ? 'border-akili-gold text-black bg-white' : 'border-neutral-200 text-neutral-700 bg-white'}`}
                               title={isOpen ? 'Masquer les factures' : 'Voir les factures en attente'}
                             >
-                              <span style={{ fontSize: '10px', lineHeight: 1 }}>
-                                {isOpen ? '▼' : '▶'}
-                              </span>
+                              {isOpen ? <ChevronDown size={14} strokeWidth={1.5} /> : <ChevronRight size={14} strokeWidth={1.5} />}
                             </button>
                           )}
                         </td>
-                        <td className="px-4 py-3 font-medium" style={{ color: '#1a1a1a' }}>
+                        <td className="px-4 py-3 font-medium" style={{ color: '#111111' }}>
                           {b.locataire_nom || '—'}
                         </td>
                         <td className="px-4 py-3">
-                          <span className="text-xs font-medium" style={{ color: '#978A47' }}>
+                          <span className="text-xs font-medium" style={{ color: '#756400' }}>
                             {b.lot_code}
                           </span>
                           {b.lot_name && (
-                            <span className="text-xs ml-1" style={{ color: '#9ca3af' }}>· {b.lot_name}</span>
+                            <span className="text-xs ml-1" style={{ color: '#6B6B6B' }}>· {b.lot_name}</span>
                           )}
                         </td>
-                        <td className="px-4 py-3" style={{ color: '#6b7280' }}>
+                        <td className="num px-4 py-3" style={{ color: '#6B6B6B' }}>
                           {formatEur(b.loyer_mensuel)}
                         </td>
-                        <td className="px-4 py-3 font-medium" style={{ color: '#1a1a1a' }}>
+                        <td className="num px-4 py-3 font-medium" style={{ color: '#111111' }}>
                           {formatEur(b.total_du)}
                         </td>
-                        <td className="px-4 py-3" style={{ color: '#16a34a' }}>
+                        <td className="num px-4 py-3" style={{ color: '#111111' }}>
                           {formatEur(b.total_paye)}
                         </td>
-                        <td className="px-4 py-3 font-bold"
-                          style={{ color: solde > 0 ? '#dc2626' : '#16a34a' }}>
-                          {solde > 0 ? `- ${formatEur(solde)}` : '✅'}
+                        <td className="num px-4 py-3 font-semibold"
+                          style={{ color: solde > 0 ? '#B3261E' : '#2E7D4F' }}>
+                          {solde > 0 ? `- ${formatEur(solde)}` : 'À jour'}
                         </td>
                         <td className="px-4 py-3">
                           <RetardBadge jours={jours} />
                         </td>
-                        <td className="px-4 py-3 text-xs" style={{ color: '#9ca3af' }}>
+                        <td className="px-4 py-3 text-xs" style={{ color: '#6B6B6B' }}>
                           {b.derniere_relance
                             ? RELANCE_LABELS[b.derniere_relance as RelanceType] || b.derniere_relance
                             : <span>—</span>
@@ -336,8 +286,7 @@ export default function Impayes() {
                             <Protect minRole="editor">
                               <button
                                 onClick={() => setRelanceBail(b)}
-                                className="text-xs font-semibold px-3 py-1 rounded-lg border transition-colors"
-                                style={{ color: '#1a1a1a', borderColor: '#e2e8f0' }}
+                                className="btn-secondary !px-3 !py-1 text-xs"
                               >
                                 Relancer
                               </button>

@@ -5,6 +5,19 @@ import pool from '../config/database';
 
 const VALID_ROLES = ['viewer', 'editor', 'admin']; // superadmin géré séparément
 
+// Identifiant SQL valide : entier de 1 à 2147483647 (type integer de Postgres).
+// Au-delà, Postgres lève « out of range » : on refuse avant d'interroger la base.
+const ID_MAX = 2147483647;
+function idValide(v: unknown): v is number {
+  return typeof v === 'number' && Number.isSafeInteger(v) && v > 0 && v <= ID_MAX;
+}
+/** Identifiant de route (chaîne de chiffres) converti, ou null s'il est invalide. */
+function idDeRoute(brut: string): number | null {
+  if (!/^\d{1,10}$/.test(brut)) return null;
+  const n = Number(brut);
+  return idValide(n) ? n : null;
+}
+
 // ─── Helper : s'assurer qu'un user cible appartient au même tenant ────────────
 async function assertSameTenant(
   requesterId: number,
@@ -14,13 +27,14 @@ async function assertSameTenant(
   res: Response
 ): Promise<boolean> {
   if (requesterRole === 'superadmin') return true; // superadmin passe partout
-  const r = await pool.query('SELECT tenant_id FROM users WHERE id = $1', [targetUserId]);
+  const r = await pool.query('SELECT tenant_id, role FROM users WHERE id = $1', [targetUserId]);
   if (r.rows.length === 0) {
     res.status(404).json({ error: 'Utilisateur introuvable' });
     return false;
   }
-  if (r.rows[0].tenant_id !== requesterTenantId) {
-    res.status(403).json({ error: 'Accès refusé — utilisateur hors de votre cabinet' });
+  // Un compte superadmin n'est jamais géré par un administrateur de client
+  if (r.rows[0].role === 'superadmin' || r.rows[0].tenant_id !== requesterTenantId) {
+    res.status(403).json({ error: 'Accès refusé : utilisateur hors de votre cabinet' });
     return false;
   }
   return true;
@@ -36,7 +50,7 @@ export const getAllUsers = async (req: AuthRequest, res: Response) => {
       // Superadmin : tous les users de tous les tenants
       result = await pool.query(
         `SELECT u.id, u.email, u.first_name, u.last_name, u.role, u.is_active, u.created_at,
-                t.name AS tenant_name
+                u.tenant_id, t.name AS tenant_name
          FROM users u
          LEFT JOIN tenants t ON t.id = u.tenant_id
          ORDER BY t.name, u.created_at DESC`
@@ -44,7 +58,7 @@ export const getAllUsers = async (req: AuthRequest, res: Response) => {
     } else {
       // Admin : uniquement les users de son tenant
       result = await pool.query(
-        `SELECT id, email, first_name, last_name, role, is_active, created_at
+        `SELECT id, email, first_name, last_name, role, is_active, created_at, tenant_id
          FROM users
          WHERE tenant_id = $1
          ORDER BY created_at DESC`,
@@ -77,17 +91,36 @@ export const createUser = async (req: AuthRequest, res: Response) => {
     return res.status(400).json({ error: 'Tenant non défini' });
   }
 
+  // Le superadmin rattache obligatoirement le compte à un client existant et actif
+  let clientChoisi: number | null = null;
+  if (requesterRole === 'superadmin') {
+    const brut = req.body.tenant_id;
+    clientChoisi = typeof brut === 'number' || (typeof brut === 'string' && /^\d+$/.test(brut)) ? Number(brut) : NaN;
+    if (!idValide(clientChoisi)) {
+      return res.status(400).json({ error: 'Choisissez le client auquel rattacher ce compte' });
+    }
+  }
+
   try {
+    if (requesterRole === 'superadmin') {
+      const client = await pool.query(
+        'SELECT id FROM tenants WHERE id = $1 AND is_active IS NOT FALSE',
+        [clientChoisi]
+      );
+      if (client.rows.length === 0) {
+        return res.status(400).json({ error: 'Client introuvable ou inactif' });
+      }
+    }
+
     const existing = await pool.query('SELECT id FROM users WHERE email = $1', [email]);
     if (existing.rows.length > 0) {
       return res.status(409).json({ error: 'Cet email est déjà utilisé' });
     }
 
     const hash = await bcrypt.hash(password, 12);
-    // Le nouvel utilisateur hérite du tenant de l'admin qui le crée
-    const assignedTenantId = requesterRole === 'superadmin'
-      ? (req.body.tenant_id ?? null)
-      : tenantId;
+    // Le nouvel utilisateur hérite du tenant de l'admin qui le crée ;
+    // le superadmin le rattache au client choisi (vérifié plus haut)
+    const assignedTenantId = requesterRole === 'superadmin' ? clientChoisi : tenantId;
 
     const result = await pool.query(
       `INSERT INTO users (email, password_hash, first_name, last_name, role, is_active, tenant_id)
@@ -103,10 +136,13 @@ export const createUser = async (req: AuthRequest, res: Response) => {
 
 // GET /api/admin/users/:id/sci-permissions
 export const getUserSciPermissions = async (req: AuthRequest, res: Response) => {
-  const { id } = req.params;
-  const ok = await assertSameTenant(req.user!.id, req.user!.tenantId, req.user!.role, parseInt(id), res);
-  if (!ok) return;
+  const id = idDeRoute(req.params.id);
+  if (id === null) {
+    return res.status(400).json({ error: 'Identifiant invalide' });
+  }
   try {
+    const ok = await assertSameTenant(req.user!.id, req.user!.tenantId, req.user!.role, id, res);
+    if (!ok) return;
     const result = await pool.query(
       `SELECT sci_id FROM user_sci_permissions WHERE user_id = $1`,
       [id]
@@ -119,39 +155,56 @@ export const getUserSciPermissions = async (req: AuthRequest, res: Response) => 
 
 // PUT /api/admin/users/:id/sci-permissions
 export const setUserSciPermissions = async (req: AuthRequest, res: Response) => {
-  const { id } = req.params;
+  const id = idDeRoute(req.params.id);
   const { sci_ids } = req.body; // number[]
-
-  const ok = await assertSameTenant(req.user!.id, req.user!.tenantId, req.user!.role, parseInt(id), res);
-  if (!ok) return;
-
-  if (!Array.isArray(sci_ids)) {
-    return res.status(400).json({ error: 'sci_ids doit être un tableau' });
+  if (id === null) {
+    return res.status(400).json({ error: 'Identifiant invalide' });
   }
+  if (!Array.isArray(sci_ids) || !sci_ids.every(idValide)) {
+    return res.status(400).json({ error: 'sci_ids doit être un tableau d\'identifiants' });
+  }
+  const ids: number[] = [...new Set<number>(sci_ids)];
 
-  // Vérifier que tous les sci_ids appartiennent au tenant de l'admin
-  if (req.user!.role !== 'superadmin' && req.user!.tenantId && sci_ids.length > 0) {
-    const check = await pool.query(
-      `SELECT COUNT(*) AS cnt FROM sci WHERE id = ANY($1::int[]) AND tenant_id = $2`,
-      [sci_ids, req.user!.tenantId]
-    );
-    if (parseInt(check.rows[0].cnt) !== sci_ids.length) {
-      return res.status(403).json({ error: 'Certaines SCI n\'appartiennent pas à votre cabinet' });
+  try {
+    const ok = await assertSameTenant(req.user!.id, req.user!.tenantId, req.user!.role, id, res);
+    if (!ok) return;
+
+    // Les SCI doivent appartenir au client du compte CIBLE, quel que soit le rôle
+    // de l'auteur (superadmin compris) : jamais de SCI d'un autre client.
+    const cible = await pool.query('SELECT tenant_id FROM users WHERE id = $1', [id]);
+    if (cible.rows.length === 0) {
+      return res.status(404).json({ error: 'Utilisateur introuvable' });
     }
+    const clientCible: number | null = cible.rows[0].tenant_id ?? null;
+    if (clientCible === null) {
+      return res.status(400).json({ error: 'Ce compte n\'est rattaché à aucun client' });
+    }
+    if (ids.length > 0) {
+      const check = await pool.query(
+        `SELECT COUNT(*) AS cnt FROM sci WHERE id = ANY($1::int[]) AND tenant_id = $2`,
+        [ids, clientCible]
+      );
+      if (parseInt(check.rows[0].cnt) !== ids.length) {
+        return res.status(403).json({ error: 'Certaines SCI n\'appartiennent pas au client de ce compte' });
+      }
+    }
+  } catch (error) {
+    console.error('setUserSciPermissions check error:', error);
+    return res.status(500).json({ error: 'Erreur serveur' });
   }
 
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
     await client.query('DELETE FROM user_sci_permissions WHERE user_id = $1', [id]);
-    for (const sciId of sci_ids) {
+    for (const sciId of ids) {
       await client.query(
         'INSERT INTO user_sci_permissions (user_id, sci_id) VALUES ($1, $2) ON CONFLICT DO NOTHING',
         [id, sciId]
       );
     }
     await client.query('COMMIT');
-    res.json({ message: 'Permissions mises à jour', sci_ids });
+    res.json({ message: 'Permissions mises à jour', sci_ids: ids });
   } catch (error) {
     await client.query('ROLLBACK');
     console.error('setUserSciPermissions error:', error);
@@ -163,11 +216,20 @@ export const setUserSciPermissions = async (req: AuthRequest, res: Response) => 
 
 // PUT /api/admin/users/:id
 export const updateUser = async (req: AuthRequest, res: Response) => {
-  const { id } = req.params;
   const { first_name, last_name, role, is_active, password } = req.body;
+  const userId = idDeRoute(req.params.id);
+  if (userId === null) {
+    return res.status(400).json({ error: 'Identifiant invalide' });
+  }
+  const id = String(userId);
 
-  const ok = await assertSameTenant(req.user!.id, req.user!.tenantId, req.user!.role, parseInt(id), res);
-  if (!ok) return;
+  try {
+    const ok = await assertSameTenant(req.user!.id, req.user!.tenantId, req.user!.role, userId, res);
+    if (!ok) return;
+  } catch (error) {
+    console.error('updateUser check error:', error);
+    return res.status(500).json({ error: 'Erreur serveur' });
+  }
 
   // Empêcher l'admin de se modifier lui-même (rôle ou désactivation)
   if (parseInt(id) === req.user?.id) {

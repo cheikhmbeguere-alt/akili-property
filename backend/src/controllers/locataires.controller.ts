@@ -13,12 +13,15 @@ export const getAllLocataires = async (req: AuthRequest, res: Response) => {
 
     if (sciIds !== null) {
       const ph = sciIds.map((_: any, i: number) => `$${i + 1}`).join(',');
-      conditions.push(`l.id IN (
+      // Locataires de ses SCI, plus ceux qui n'ont encore aucun bail
+      // (la RLS les limite au tenant de l'utilisateur).
+      conditions.push(`(l.id IN (
         SELECT DISTINCT b2.locataire_id FROM baux b2
         JOIN lots lot2 ON b2.lot_id = lot2.id
         WHERE lot2.immeuble_id IN (SELECT immeuble_id FROM sci_immeuble WHERE sci_id IN (${ph}))
-      )`);
-      params.push(...sciIds);
+      ) OR (NOT EXISTS (SELECT 1 FROM baux b3 WHERE b3.locataire_id = l.id)
+            AND l.tenant_id = $${sciIds.length + 1}))`);
+      params.push(...sciIds, req.user!.tenantId ?? -1);
     }
     if (search) {
       params.push(`%${search}%`);
@@ -119,13 +122,15 @@ export const createLocataire = async (req: AuthRequest, res: Response) => {
     const result = await pool.query(
       `INSERT INTO locataires (
         code, type, company_name, siret, first_name, last_name,
-        email, phone, address, city, postal_code, tva_number, notes
+        email, phone, address, city, postal_code, tva_number, notes, tenant_id
       ) 
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) 
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) 
        RETURNING *`,
       [
         code, type, company_name, siret, first_name, last_name,
-        email, phone, address, city, postal_code, tva_number, notes
+        email, phone, address, city, postal_code, tva_number, notes,
+        // Superadmin : le tenant sera fixé au premier bail
+        req.user!.role === 'superadmin' ? null : (req.user!.tenantId ?? null)
       ]
     );
 

@@ -1,4 +1,4 @@
-import { Routes, Route, Navigate } from 'react-router-dom'
+import { Routes, Route, Navigate, useLocation } from 'react-router-dom'
 import { useAuth } from './hooks/useAuth'
 import { SciProvider } from './context/SciContext'
 import Login from './pages/Login'
@@ -18,9 +18,12 @@ import RegularisationCharges from './pages/RegularisationCharges'
 import ImportGlobal from './pages/ImportGlobal'
 import Layout from './components/Layout'
 import AuditLog from './pages/AuditLog'
+import ApplicationsConnectees from './pages/ApplicationsConnectees'
+import Autoriser from './pages/Autoriser'
 
 function App() {
   const { user, loading } = useAuth()
+  const location = useLocation()
 
   if (loading) {
     return (
@@ -28,6 +31,12 @@ function App() {
         <div className="text-xl">Chargement...</div>
       </div>
     )
+  }
+
+  // Consentement du connecteur Claude : hors du layout, avec ou sans session
+  // (sans session, la page renvoie elle-même vers la connexion puis revient).
+  if (location.pathname === '/autoriser') {
+    return <Autoriser />
   }
 
   if (!user) {
@@ -55,6 +64,7 @@ function App() {
           <Route path="/import-global" element={<ImportGlobal />} />
           <Route path="/admin/utilisateurs" element={<AdminUsers />} />
           <Route path="/admin/cabinets" element={<AdminTenants />} />
+          <Route path="/applications-connectees" element={<ApplicationsConnectees />} />
           <Route path="/admin/audit" element={<AuditLog />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>

@@ -85,12 +85,12 @@ async function fetchCRGData(
         b.start_date,
         b.loyer_ht,
         b.charges_ht,
-        (b.loyer_ht + b.charges_ht)                           AS loyer_mensuel,
+        ((b.loyer_ht + COALESCE(b.charges_ht, 0)) / CASE b.quittancement_frequency WHEN 'trimestriel' THEN 3 WHEN 'annuel' THEN 12 ELSE 1 END)                           AS loyer_mensuel,
         mc.nb_mois,
-        (b.loyer_ht + b.charges_ht) * mc.nb_mois             AS loyer_attendu,
+        ((b.loyer_ht + COALESCE(b.charges_ht, 0)) / CASE b.quittancement_frequency WHEN 'trimestriel' THEN 3 WHEN 'annuel' THEN 12 ELSE 1 END) * mc.nb_mois             AS loyer_attendu,
         COALESCE(enc.total_paye, 0)                           AS encaisse_periode,
         COALESCE(enc.nb_enc, 0)                               AS nb_encaissements,
-        (b.loyer_ht + b.charges_ht) * mc.nb_mois
+        ((b.loyer_ht + COALESCE(b.charges_ht, 0)) / CASE b.quittancement_frequency WHEN 'trimestriel' THEN 3 WHEN 'annuel' THEN 12 ELSE 1 END) * mc.nb_mois
           - COALESCE(enc.total_paye, 0)                       AS solde_periode,
         CASE WHEN loc.type = 'entreprise' THEN loc.company_name
              ELSE CONCAT(loc.first_name, ' ', loc.last_name) END AS locataire_nom,
@@ -133,12 +133,12 @@ async function fetchCRGData(
         b.start_date,
         b.loyer_ht,
         b.charges_ht,
-        (b.loyer_ht + b.charges_ht)                   AS loyer_mensuel,
+        ((b.loyer_ht + COALESCE(b.charges_ht, 0)) / CASE b.quittancement_frequency WHEN 'trimestriel' THEN 3 WHEN 'annuel' THEN 12 ELSE 1 END)                   AS loyer_mensuel,
         NULL::int                                       AS nb_mois,
-        (b.loyer_ht + b.charges_ht) * ${nbMois}       AS loyer_attendu,
+        ((b.loyer_ht + COALESCE(b.charges_ht, 0)) / CASE b.quittancement_frequency WHEN 'trimestriel' THEN 3 WHEN 'annuel' THEN 12 ELSE 1 END) * ${nbMois}       AS loyer_attendu,
         COALESCE(enc.total_enc, 0)                     AS encaisse_periode,
         COALESCE(enc.nb_enc, 0)                        AS nb_encaissements,
-        (b.loyer_ht + b.charges_ht) * ${nbMois}
+        ((b.loyer_ht + COALESCE(b.charges_ht, 0)) / CASE b.quittancement_frequency WHEN 'trimestriel' THEN 3 WHEN 'annuel' THEN 12 ELSE 1 END) * ${nbMois}
           - COALESCE(enc.total_enc, 0)                 AS solde_periode,
         CASE WHEN loc.type = 'entreprise' THEN loc.company_name
              ELSE CONCAT(loc.first_name, ' ', loc.last_name) END AS locataire_nom,

@@ -4,16 +4,24 @@ import { AuthRequest, getAuthorizedSciIds } from '../middleware/auth.middleware'
 
 export const getAllSCI = async (req: AuthRequest, res: Response) => {
   try {
-    const authorizedIds = await getAuthorizedSciIds(req.user!.id, req.user!.role, req.user!.tenantId ?? null);
+    let authorizedIds = await getAuthorizedSciIds(req.user!.id, req.user!.role, req.user!.tenantId ?? null);
+    // Filtre « Client » du superadmin
+    const clientParam = req.user!.role === 'superadmin' && req.query.tenant_id ? Number(req.query.tenant_id) : null;
+    if (clientParam) {
+      const r = await pool.query('SELECT id FROM sci WHERE tenant_id = $1', [clientParam]);
+      const duClient = new Set(r.rows.map((x: any) => x.id));
+      authorizedIds = authorizedIds.filter(id => duClient.has(id));
+    }
     if (authorizedIds.length === 0) {
       return res.json([]);
     }
     const placeholders = authorizedIds.map((_: any, i: number) => `$${i + 1}`).join(',');
     const result = await pool.query(
-      `SELECT id, code, name, siret, address, tva_number, created_at, updated_at
-       FROM sci
-       WHERE id IN (${placeholders})
-       ORDER BY code`,
+      `SELECT s.id, s.code, s.name, s.siret, s.address, s.tva_number, s.created_at, s.updated_at,
+              s.tenant_id, t.name AS tenant_name
+       FROM sci s LEFT JOIN tenants t ON t.id = s.tenant_id
+       WHERE s.id IN (${placeholders})
+       ORDER BY s.name`,
       authorizedIds
     );
     res.json(result.rows);
@@ -70,12 +78,26 @@ export const createSCI = async (req: AuthRequest, res: Response) => {
       ? (tenant_id ?? null)
       : (req.user!.tenantId ?? null);
 
-    const result = await pool.query(
-      `INSERT INTO sci (code, name, siret, address, tva_number, tenant_id)
-       VALUES ($1, $2, $3, $4, $5, $6)
-       RETURNING *`,
-      [code, name, siret, address, tva_number, assignedTenantId]
+    // Un éditeur ne voit que les SCI de user_sci_permissions : sans permission,
+    // la SCI qu'il crée lui serait invisible (et RETURNING * refusé par la RLS).
+    // On réserve l'id, on insère SANS RETURNING, on donne la permission au
+    // créateur, puis on relit. Tout se passe dans la transaction de la requête.
+    const { rows: [{ id: newId }] } = await pool.query(
+      `SELECT nextval(pg_get_serial_sequence('sci', 'id'))::int AS id`
     );
+    await pool.query(
+      `INSERT INTO sci (id, code, name, siret, address, tva_number, tenant_id)
+       VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+      [newId, code, name, siret, address, tva_number, assignedTenantId]
+    );
+    if (req.user!.role === 'editor' || req.user!.role === 'viewer') {
+      await pool.query(
+        `INSERT INTO user_sci_permissions (user_id, sci_id) VALUES ($1, $2)
+         ON CONFLICT (user_id, sci_id) DO NOTHING`,
+        [req.user!.id, newId]
+      );
+    }
+    const result = await pool.query('SELECT * FROM sci WHERE id = $1', [newId]);
 
     // Log de l'activité
     await pool.query(

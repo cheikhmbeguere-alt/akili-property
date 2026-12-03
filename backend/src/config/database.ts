@@ -56,9 +56,23 @@ const poolProxy = {
       const client = await rawPool.connect();
       await client.query(
         `SELECT set_config('app.user_id', $1, false),
-                set_config('app.user_role', $2, false)`,
-        [ctx.userId, ctx.userRole]
+                set_config('app.user_role', $2, false),
+                set_config('app.tenant_id', $3, false)`,
+        [ctx.userId, ctx.userRole, ctx.tenantId]
       );
+      // Le contexte est posé en SESSION : on l'efface avant de rendre la
+      // connexion au pool, sinon l'utilisateur suivant en hériterait.
+      const release = client.release.bind(client);
+      let rendu = false;
+      (client as any).release = (err?: any) => {
+        if (rendu) return;
+        rendu = true;
+        client
+          .query(`SELECT set_config('app.user_id', '', false),
+                         set_config('app.user_role', '', false),
+                         set_config('app.tenant_id', '', false)`)
+          .then(() => release(err), () => release(true));
+      };
       return client;
     }
     return rawPool.connect();

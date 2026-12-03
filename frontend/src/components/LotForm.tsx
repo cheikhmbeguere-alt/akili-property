@@ -92,8 +92,8 @@ export default function LotForm({ onSubmit, onCancel, initialData, isEdit = fals
 
   if (immeubleList.length === 0) {
     return (
-      <div className="bg-yellow-50 border border-yellow-200 rounded-lg p-4">
-        <h4 className="text-sm font-medium text-yellow-900 mb-2">⚠️ Aucun immeuble disponible</h4>
+      <div className="bg-warning-bg border border-warning/30 rounded p-4">
+        <h4 className="text-sm font-medium text-yellow-900 mb-2">Aucun immeuble disponible</h4>
         <p className="text-sm text-yellow-700">
           Vous devez d'abord créer au moins un immeuble avant de pouvoir créer des lots.
         </p>
@@ -112,7 +112,7 @@ export default function LotForm({ onSubmit, onCancel, initialData, isEdit = fals
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         <div className="md:col-span-2">
           <label className="block text-sm font-medium text-gray-700">
-            Immeuble <span className="text-red-500">*</span>
+            Immeuble <span className="text-red-700">*</span>
           </label>
           <select
             name="immeuble_id"
@@ -120,7 +120,7 @@ export default function LotForm({ onSubmit, onCancel, initialData, isEdit = fals
             onChange={handleChange}
             disabled={isEdit}
             required
-            className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none disabled:bg-gray-100"
+            className="mt-1 input-field disabled:bg-neutral-100"
           >
             {immeubleList.map((immeuble: any) => (
               <option key={immeuble.id} value={immeuble.id}>
@@ -132,7 +132,7 @@ export default function LotForm({ onSubmit, onCancel, initialData, isEdit = fals
 
         <div>
           <label className="block text-sm font-medium text-gray-700">
-            Code Lot <span className="text-red-500">*</span>
+            Code Lot <span className="text-red-700">*</span>
           </label>
           <input
             type="text"
@@ -141,7 +141,7 @@ export default function LotForm({ onSubmit, onCancel, initialData, isEdit = fals
             onChange={handleChange}
             disabled={isEdit}
             required
-            className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none disabled:bg-gray-100"
+            className="mt-1 input-field disabled:bg-neutral-100"
             placeholder="Ex: LOT-A1"
           />
         </div>
@@ -155,14 +155,14 @@ export default function LotForm({ onSubmit, onCancel, initialData, isEdit = fals
             name="name"
             value={formData.name}
             onChange={handleChange}
-            className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none"
+            className="mt-1 input-field"
             placeholder="Ex: Bureau étage 2"
           />
         </div>
 
         <div>
           <label className="block text-sm font-medium text-gray-700">
-            Surface (m²) <span className="text-red-500">*</span>
+            Surface (m²) <span className="text-red-700">*</span>
           </label>
           <input
             type="number"
@@ -172,8 +172,8 @@ export default function LotForm({ onSubmit, onCancel, initialData, isEdit = fals
             required
             step="0.01"
             min="0"
-            className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none"
-            placeholder="150.00"
+            className="mt-1 input-field"
+            placeholder="150,00"
           />
         </div>
 
@@ -186,7 +186,7 @@ export default function LotForm({ onSubmit, onCancel, initialData, isEdit = fals
             name="floor"
             value={formData.floor}
             onChange={handleChange}
-            className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none"
+            className="mt-1 input-field"
             placeholder="Ex: 2"
           />
         </div>
@@ -199,12 +199,15 @@ export default function LotForm({ onSubmit, onCancel, initialData, isEdit = fals
             name="type"
             value={formData.type}
             onChange={handleChange}
-            className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none"
+            className="mt-1 input-field"
           >
             <option value="bureau">Bureau</option>
             <option value="entrepot">Entrepôt</option>
             <option value="parking">Parking</option>
             <option value="commerce">Commerce</option>
+            <option value="appartement">Appartement</option>
+            <option value="maison">Maison</option>
+            <option value="cave">Cave</option>
             <option value="atelier">Atelier</option>
             <option value="autre">Autre</option>
           </select>
@@ -219,7 +222,7 @@ export default function LotForm({ onSubmit, onCancel, initialData, isEdit = fals
             value={formData.description}
             onChange={handleChange}
             rows={2}
-            className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none"
+            className="mt-1 input-field"
             placeholder="Informations complémentaires sur le lot"
           />
         </div>
@@ -229,14 +232,14 @@ export default function LotForm({ onSubmit, onCancel, initialData, isEdit = fals
         <button
           type="button"
           onClick={onCancel}
-          className="px-4 py-2 border border-gray-300 rounded-md text-sm font-medium text-gray-700 hover:bg-gray-50"
+          className="btn-secondary"
         >
           Annuler
         </button>
         <button
           type="submit"
           disabled={loading}
-          className="px-4 py-2 border border-transparent rounded-md shadow-sm text-sm font-medium text-white bg-stone-800 hover:bg-stone-700 focus:outline-none disabled:opacity-50"
+          className="btn-primary"
         >
           {loading ? 'Enregistrement...' : (isEdit ? 'Modifier' : 'Créer')}
         </button>

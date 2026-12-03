@@ -1,9 +1,12 @@
 import { useState } from 'react'
 import toast from 'react-hot-toast'
 import Protect from './Protect'
+import { EmptyState, fmtNombre, fmtSurface } from './ui'
 import Pagination, { usePagination } from './Pagination'
 
 const PAGE_SIZE = 20
+const NUM_COLS: string[] = ['Surface']
+
 
 interface ImmeubleListProps {
   immeubleList: any[]
@@ -32,52 +35,48 @@ export default function ImmeubleList({ immeubleList, onEdit, onDelete, onRefresh
 
   if (immeubleList.length === 0) {
     return (
-      <div className="flex flex-col items-center justify-center py-16">
-        <span style={{ fontSize: '40px' }}>🏢</span>
-        <p className="text-sm font-medium mt-3" style={{ color: '#1a1a1a' }}>Aucun immeuble</p>
-        <p className="text-xs mt-1" style={{ color: '#9ca3af' }}>Commencez par créer votre premier immeuble.</p>
-      </div>
+      <EmptyState title="Aucun immeuble" hint="Commencez par créer votre premier immeuble." />
     )
   }
 
   return (
     <div className="overflow-x-auto">
-      <table className="min-w-full">
+      <table className="table-akili min-w-full">
         <thead>
-          <tr style={{ backgroundColor: '#fdf8f6', borderBottom: '1px solid #ede9e6' }}>
+          <tr>
             {['Code', 'Nom', 'Adresse', 'Surface', 'SCI Propriétaires', ''].map((h) => (
-              <th key={h} className={`px-4 py-3 text-xs font-medium uppercase tracking-wider ${h === '' ? 'text-right' : 'text-left'}`} style={{ color: '#9ca3af' }}>{h}</th>
+              <th key={h} className={h === '' ? '!text-right' : NUM_COLS.includes(h) ? '!text-right' : ''}>{h}</th>
             ))}
           </tr>
         </thead>
         <tbody>
           {paged.map((immeuble) => (
-            <tr key={immeuble.id} className="table-row-hover" style={{ borderBottom: '1px solid #ede9e6' }}>
-              <td className="px-4 py-3 text-sm font-medium whitespace-nowrap" style={{ color: '#1a1a1a' }}>{immeuble.code}</td>
-              <td className="px-4 py-3 text-sm whitespace-nowrap" style={{ color: '#1a1a1a' }}>{immeuble.name}</td>
-              <td className="px-4 py-3 text-sm max-w-xs truncate" style={{ color: '#6b7280' }}>
-                {immeuble.city ? `${immeuble.city} ${immeuble.postal_code}` : immeuble.address || '–'}
+            <tr key={immeuble.id} className="table-row-hover">
+              <td className="px-4 py-3 text-sm font-medium whitespace-nowrap" style={{ color: '#111111' }}>{immeuble.code}</td>
+              <td className="px-4 py-3 text-sm whitespace-nowrap" style={{ color: '#111111' }}>{immeuble.name}</td>
+              <td className="px-4 py-3 text-sm max-w-xs truncate" style={{ color: '#6B6B6B' }}>
+                {immeuble.city ? [immeuble.city, immeuble.postal_code].filter(Boolean).join(' ') : immeuble.address || '–'}
               </td>
-              <td className="px-4 py-3 text-sm whitespace-nowrap" style={{ color: '#6b7280' }}>
-                {immeuble.total_surface ? `${immeuble.total_surface} m²` : '–'}
+              <td className="px-4 py-3 text-sm num" style={{ color: '#6B6B6B' }}>
+                {immeuble.total_surface ? fmtSurface(immeuble.total_surface) : '–'}
               </td>
-              <td className="px-4 py-3 text-sm" style={{ color: '#6b7280' }}>
+              <td className="px-4 py-3 text-sm" style={{ color: '#6B6B6B' }}>
                 {immeuble.sci_links?.length > 0 ? (
                   <div className="flex flex-wrap gap-1">
                     {immeuble.sci_links.map((link: any, idx: number) => (
-                      <span key={idx} className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium" style={{ backgroundColor: '#F5F0DC', color: '#978A47' }}>
-                        {link.sci_code}{link.ownership_percentage ? ` ${link.ownership_percentage}%` : ''}
+                      <span key={idx} className="badge-termine">
+                        {link.sci_code}{link.ownership_percentage ? ` ${fmtNombre(link.ownership_percentage, Number(link.ownership_percentage) % 1 ? 2 : 0)}\u00A0%` : ''}
                       </span>
                     ))}
                   </div>
-                ) : <span style={{ color: '#d6bcb2' }}>–</span>}
+                ) : <span style={{ color: '#A3A3A3' }}>–</span>}
               </td>
               <td className="px-4 py-3 text-sm whitespace-nowrap text-right space-x-3">
                 <Protect minRole="editor">
-                  <button onClick={() => onEdit(immeuble)} className="text-sm font-medium transition-colors" style={{ color: '#978A47' }}>Modifier</button>
+                  <button onClick={() => onEdit(immeuble)} className="link-gold text-sm">Modifier</button>
                 </Protect>
                 <Protect minRole="admin">
-                  <button onClick={() => handleDelete(immeuble.id, immeuble.name)} disabled={deletingId === immeuble.id} className="text-sm font-medium disabled:opacity-40 transition-colors" style={{ color: '#dc2626' }}>
+                  <button onClick={() => handleDelete(immeuble.id, immeuble.name)} disabled={deletingId === immeuble.id} className="btn-danger disabled:opacity-40">
                     {deletingId === immeuble.id ? '...' : 'Supprimer'}
                   </button>
                 </Protect>
