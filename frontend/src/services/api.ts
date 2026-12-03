@@ -45,7 +45,8 @@ export const authAPI = {
 }
 
 export const sciAPI = {
-  getAll: () => api.get('/sci'),
+  // tenant_id : filtre « Client » (superadmin seulement, ignoré sinon)
+  getAll: (params?: { tenant_id?: number }) => api.get('/sci', { params }),
   getById: (id: number) => api.get(`/sci/${id}`),
   create: (data: any) => api.post('/sci', data),
   update: (id: number, data: any) => api.put(`/sci/${id}`, data),
