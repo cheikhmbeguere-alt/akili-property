@@ -3,8 +3,8 @@ import { Link } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { etatLocatifAPI } from '../services/api'
 import { useSci } from '../context/SciContext'
-import { KpiTile, StatusBadge, EmptyState, Spinner, fmtMontant, fmtDate, fmtNombre, fmtPourcent, type Statut } from './ui'
-import { Euro, Percent, DoorOpen, CalendarClock, Search, KeyRound, Download, Plus } from 'lucide-react'
+import { KpiTile, EmptyState, Spinner, fmtMontant, fmtDate, fmtNombre, fmtPourcent, type Statut } from './ui'
+import { Euro, Percent, DoorOpen, CalendarClock, Search, KeyRound, Download, Plus, ChevronRight } from 'lucide-react'
 
 type Ligne = {
   sci_id: number; sci_code: string; sci_name: string
@@ -28,6 +28,9 @@ const STATUTS: Record<StatutLot, { label: string; badge: Statut }> = {
   impaye: { label: 'Impayé', badge: 'erreur' },
   vacant: { label: 'Vacant', badge: 'na' },
 }
+
+// Pastille de statut : discrète, la couleur suffit à repérer les lignes à traiter
+const PASTILLE: Record<StatutLot, string> = { loue: '#2E7D32', fin_proche: '#B7791F', impaye: '#B3261E', vacant: '#BDBDBD' }
 
 const TYPES_LOT: Record<string, string> = {
   bureau: 'Bureau', entrepot: 'Entrepôt', parking: 'Parking', commerce: 'Commerce', appartement: 'Appartement', maison: 'Maison', cave: 'Cave', atelier: 'Atelier', autre: 'Autre',
@@ -149,6 +152,41 @@ export default function EtatLocatifTableau({ date, onOpenBail, onOpenLot, onGoLo
     return { loyer, charges, depot, budget, taxe }
   }, [filtrees])
 
+  // Totaux d'un ensemble de lignes, chaque lot compté une fois
+  const totaux = (ls: Ligne[]) => {
+    const vus = new Set<number>()
+    let loyer = 0, charges = 0, depot = 0, budget = 0, taxe = 0
+    ls.forEach(l => {
+      if (vus.has(l.lot_id)) return
+      vus.add(l.lot_id)
+      loyer += num(l.loyer_mensuel) * 12; charges += num(l.charges_mensuelles) * 12; depot += num(l.depot_garantie)
+      budget += num(l.budget_charges_annuel); taxe += num(l.taxe_fonciere_annuelle)
+    })
+    return { loyer, charges, depot, budget, taxe }
+  }
+
+  // Nombre de lots par statut (sur la recherche, avant le filtre de statut)
+  const compteStatuts = useMemo(() => {
+    const q = recherche.trim().toLowerCase()
+    const c = { tous: 0, loue: 0, vacant: 0, fin_proche: 0, impaye: 0 }
+    lignes.forEach(l => {
+      if (q && ![l.locataire_nom, l.lot_code, l.lot_name, l.immeuble_name, l.bail_code].some(v => v && v.toLowerCase().includes(q))) return
+      c.tous++; c[statutDe(l)]++
+    })
+    return c
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lignes, recherche, date])
+
+  // SCI dépliées : toutes repliées par défaut quand il y en a plusieurs
+  const [ouvertes, setOuvertes] = useState<Set<number>>(new Set())
+  const basculer = (id: number) => setOuvertes(prev => {
+    const n = new Set(prev)
+    if (n.has(id)) n.delete(id); else n.add(id)
+    return n
+  })
+  const toutOuvert = groupes.length > 0 && groupes.every(g => ouvertes.has(g.sci.sci_id))
+  const basculerTout = () => setOuvertes(toutOuvert ? new Set() : new Set(groupes.map(g => g.sci.sci_id)))
+
   if (isLoading) {
     return <div className="flex justify-center py-16"><Spinner size={24} /></div>
   }
@@ -196,145 +234,181 @@ export default function EtatLocatifTableau({ date, onOpenBail, onOpenLot, onGoLo
       </div>
 
       <div className="card">
-        {/* Barre de recherche et filtre */}
-        <div className="px-5 py-3.5 border-b flex flex-wrap items-center gap-3" style={{ borderColor: '#E5E5E5' }}>
+        {/* En-tête : titre, filtres de statut en un clic (avec leur nombre), recherche */}
+        <div className="px-5 pt-4 pb-3 flex flex-wrap items-center gap-3">
           <h3 className="section-title text-sm mr-auto">État locatif au {fmtDate(date)}</h3>
           <div className="relative">
             <Search size={16} strokeWidth={1.5} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-neutral-500" aria-hidden />
             <input type="search" value={recherche} onChange={e => setRecherche(e.target.value)}
-              placeholder="Locataire, lot…" aria-label="Rechercher un locataire ou un lot"
-              className="input-field pl-8" style={{ width: 220 }} />
+              placeholder="Locataire, lot, immeuble…" aria-label="Rechercher un locataire ou un lot"
+              className="input-field pl-8" style={{ width: 240 }} />
           </div>
-          <select value={filtreStatut} onChange={e => setFiltreStatut(e.target.value as '' | StatutLot)}
-            className="input-field" style={{ width: 150 }} aria-label="Filtrer par statut">
-            <option value="">Tous les statuts</option>
-            {(Object.keys(STATUTS) as StatutLot[]).map(k => <option key={k} value={k}>{STATUTS[k].label}</option>)}
-          </select>
+        </div>
+        <div className="px-5 pb-3 flex flex-wrap gap-1.5" role="radiogroup" aria-label="Filtrer par statut">
+          {([['', 'Tous'], ...(Object.keys(STATUTS) as StatutLot[]).map(k => [k, STATUTS[k].label])] as [('' | StatutLot), string][]).map(([k, label]) => {
+            const actif = filtreStatut === k
+            const n = k ? compteStatuts[k] : compteStatuts.tous
+            if (k && n === 0) return null
+            return (
+              <button key={k || 'tous'} type="button" role="radio" aria-checked={actif}
+                onClick={() => setFiltreStatut(k)}
+                className="text-xs px-2.5 py-1 rounded-full border transition-colors"
+                style={actif
+                  ? { background: '#111111', borderColor: '#111111', color: '#FFFFFF' }
+                  : { background: '#FFFFFF', borderColor: '#E5E5E5', color: '#2B2B2B' }}>
+                {label} <span className="tabular-nums" style={{ opacity: 0.6 }}>{n}</span>
+              </button>
+            )
+          })}
         </div>
 
         {filtrees.length === 0 ? (
           <EmptyState title="Aucun lot ne correspond" hint="Modifiez la recherche ou le filtre de statut." />
         ) : (
           <div className="overflow-x-auto">
-            <table className="table-akili [&_td]:!px-3 [&_th]:!px-3">
+            <table className="w-full text-sm">
               <thead>
-                <tr>
-                  <th>Lot</th>
-                  <th>Locataire</th>
-                  <th>Bail</th>
-                  <th className="num">Loyer HT / an</th>
-                  {cols.charges && <th className="num">Provisions / an</th>}
-                  {cols.depot && <th className="num">Dépôt garantie</th>}
-                  {cols.refact && <th className="num">Budget charges<br />/ an</th>}
-                  {cols.refact && <th className="num">Taxe foncière<br />/ an</th>}
-                  {cols.indexation && <th>Indexation</th>}
-                  <th>Statut</th>
+                <tr className="border-y border-neutral-200 bg-neutral-50 text-[11px] uppercase text-neutral-500" style={{ letterSpacing: '0.06em' }}>
+                  <th className="text-left font-medium px-5 py-2">
+                    {multiSci ? (
+                      <button type="button" onClick={basculerTout} className="uppercase hover:text-neutral-900">
+                        SCI / lot <span className="normal-case text-neutral-400 ml-1">({toutOuvert ? 'tout replier' : 'tout déplier'})</span>
+                      </button>
+                    ) : 'Lot'}
+                  </th>
+                  <th className="text-left font-medium px-3 py-2">Locataire</th>
+                  <th className="text-left font-medium px-3 py-2">Bail</th>
+                  <th className="text-right font-medium px-3 py-2">Loyer HT / an</th>
+                  {cols.charges && <th className="text-right font-medium px-3 py-2">Provisions / an</th>}
+                  {cols.depot && <th className="text-right font-medium px-3 py-2">Dépôt</th>}
+                  {cols.refact && <th className="text-right font-medium px-3 py-2">Budget charges</th>}
+                  {cols.refact && <th className="text-right font-medium px-3 py-2">Taxe foncière</th>}
+                  {cols.indexation && <th className="text-left font-medium px-3 py-2">Indexation</th>}
+                  <th className="text-left font-medium px-5 py-2">Statut</th>
                 </tr>
               </thead>
               <tbody>
                 {groupes.map(g => {
                   const lotsSci = g.immeubles.flatMap(i => i.lots)
-                  const stLoyer = lotsSci.reduce((s, l) => s + num(l.loyer_mensuel) * 12, 0)
-                  const stCharges = lotsSci.reduce((s, l) => s + num(l.charges_mensuelles) * 12, 0)
-                  const stDepot = lotsSci.reduce((s, l) => s + num(l.depot_garantie), 0)
-                  const stBudget = lotsSci.reduce((s, l) => s + num(l.budget_charges_annuel), 0)
-                  const stTaxe = lotsSci.reduce((s, l) => s + num(l.taxe_fonciere_annuelle), 0)
+                  const t = totaux(lotsSci)
+                  const ouverte = !multiSci || ouvertes.has(g.sci.sci_id) || !!(recherche.trim() || filtreStatut)
+                  const nbLoues = lotsSci.filter(l => l.bail_id).length
                   return (
                     <Fragment key={`sci-${g.sci.sci_id}`}>
                       {multiSci && (
-                        <tr style={{ backgroundColor: '#F2F2F2' }}>
-                          <td colSpan={colCount} className="font-heading font-semibold text-neutral-900">
-                            {g.sci.sci_name}
-                            <span className="ml-2 text-xs font-normal text-neutral-500">{g.sci.sci_code}</span>
+                        // La ligne de la SCI porte ses propres totaux : pas de sous-total ailleurs
+                        <tr onClick={() => basculer(g.sci.sci_id)}
+                          className="border-b border-neutral-200 cursor-pointer hover:bg-neutral-50 transition-colors">
+                          <td className="px-5 py-3" colSpan={3}>
+                            <div className="flex items-center gap-2">
+                              <ChevronRight size={14} className="text-neutral-400 transition-transform shrink-0"
+                                style={{ transform: ouverte ? 'rotate(90deg)' : undefined }} />
+                              <span className="font-medium text-neutral-900">{g.sci.sci_name}</span>
+                              <span className="text-xs text-neutral-400 tabular-nums">
+                                {nbLoues}/{lotsSci.length} lot{lotsSci.length > 1 ? 's' : ''} loué{nbLoues > 1 ? 's' : ''}
+                              </span>
+                            </div>
+                          </td>
+                          <td className="px-3 py-3 text-right tabular-nums font-semibold text-neutral-900">{fmtMontant(t.loyer)}</td>
+                          {cols.charges && <td className="px-3 py-3 text-right tabular-nums text-neutral-700">{fmtMontant(t.charges)}</td>}
+                          {cols.depot && <td className="px-3 py-3 text-right tabular-nums text-neutral-700">{fmtMontant(t.depot)}</td>}
+                          {cols.refact && <td className="px-3 py-3 text-right tabular-nums text-neutral-700">{fmtMontant(t.budget)}</td>}
+                          {cols.refact && <td className="px-3 py-3 text-right tabular-nums text-neutral-700">{fmtMontant(t.taxe)}</td>}
+                          {cols.indexation && <td />}
+                          <td className="px-5 py-3">
+                            {lotsSci.length - nbLoues > 0 && (
+                              <span className="text-xs text-neutral-500">{lotsSci.length - nbLoues} vacant{lotsSci.length - nbLoues > 1 ? 's' : ''}</span>
+                            )}
                           </td>
                         </tr>
                       )}
-                      {g.immeubles.map(im => (
+                      {ouverte && g.immeubles.map(im => (
                         <Fragment key={`imm-${g.sci.sci_id}-${im.imm.immeuble_id}`}>
-                          <tr style={{ backgroundColor: '#FAFAFA' }}>
-                            <td colSpan={colCount} className="text-xs font-semibold uppercase tracking-[0.06em] text-neutral-700">
+                          {/* Immeuble : simple intitulé, sans montants */}
+                          <tr>
+                            <td colSpan={colCount} className="pt-3 pb-1 text-[11px] font-semibold uppercase text-neutral-500"
+                              style={{ paddingLeft: multiSci ? '2.75rem' : '1.25rem', letterSpacing: '0.06em' }}>
                               {im.imm.immeuble_name}
-                              {im.imm.immeuble_city && <span className="ml-2 normal-case tracking-normal font-normal text-neutral-500">{im.imm.immeuble_city}</span>}
+                              {im.imm.immeuble_city && <span className="ml-2 normal-case font-normal text-neutral-400" style={{ letterSpacing: 0 }}>{im.imm.immeuble_city}</span>}
                             </td>
                           </tr>
                           {im.lots.map(l => {
                             const st = statutDe(l)
                             const ouvrir = () => (l.bail_id ? onOpenBail(l.bail_id) : onOpenLot(l.lot_id))
                             return (
-                              <tr key={`lot-${g.sci.sci_id}-${l.lot_id}`} className="table-row-hover cursor-pointer"
+                              <tr key={`lot-${g.sci.sci_id}-${l.lot_id}`}
+                                className="border-b border-neutral-100 hover:bg-neutral-50 cursor-pointer transition-colors"
                                 tabIndex={0} onClick={ouvrir}
                                 onKeyDown={e => { if (e.key === 'Enter') ouvrir() }}
                                 title={l.bail_id ? 'Ouvrir le bail' : 'Ouvrir le lot'}>
-                                <td style={{ minWidth: 170 }}>
+                                <td className="py-2.5 pr-3" style={{ minWidth: 190, paddingLeft: multiSci ? '2.75rem' : '1.25rem' }}>
                                   <div className="font-medium text-neutral-900 whitespace-nowrap">{l.lot_code}</div>
                                   <div className="text-xs text-neutral-500 tabular-nums">
                                     {[l.lot_name, cols.type && l.lot_type ? (TYPES_LOT[l.lot_type] ?? l.lot_type) : null, num(l.surface) > 0 ? `${fmtNombre(l.surface)} m²` : null].filter(Boolean).join(' · ')}
                                   </div>
                                 </td>
-                                <td className={l.locataire_nom ? 'text-neutral-900' : 'text-neutral-500'} style={{ minWidth: 140 }}>
-                                  {l.locataire_nom || ''}
+                                <td className="px-3 py-2.5" style={{ minWidth: 150 }}>
+                                  {l.locataire_nom
+                                    ? <span className="text-neutral-900">{l.locataire_nom}</span>
+                                    : <span className="text-neutral-400">—</span>}
                                 </td>
-                                <td className="tabular-nums whitespace-nowrap">
-                                  {l.bail_id ? `${fmtDate(l.start_date)} – ${l.end_date ? fmtDate(l.end_date) : 'sans terme'}` : ''}
+                                <td className="px-3 py-2.5 tabular-nums whitespace-nowrap text-neutral-700">
+                                  {l.bail_id ? `${fmtDate(l.start_date)} → ${l.end_date ? fmtDate(l.end_date) : 'sans terme'}` : ''}
                                   {l.prochaine_triennale && (
                                     <div className="text-xs text-neutral-500">Triennale {fmtDate(l.prochaine_triennale)}</div>
                                   )}
                                 </td>
-                                <td className="num">
+                                <td className="px-3 py-2.5 text-right tabular-nums text-neutral-900">
                                   {l.bail_id ? fmtMontant(num(l.loyer_mensuel) * 12) : ''}
                                   {l.bail_id && l.quittancement_frequency && l.quittancement_frequency !== 'annuel' && (
                                     <div className="text-xs text-neutral-500 whitespace-nowrap">
-                                      {fmtMontant(l.loyer_ht)} par {l.quittancement_frequency === 'trimestriel' ? 'trimestre' : 'mois'}
+                                      {fmtMontant(l.loyer_ht)} / {l.quittancement_frequency === 'trimestriel' ? 'trim.' : 'mois'}
                                     </div>
                                   )}
                                 </td>
-                                {cols.charges && <td className="num">{num(l.charges_mensuelles) > 0 ? fmtMontant(num(l.charges_mensuelles) * 12) : ''}</td>}
-                                {cols.depot && <td className="num">{num(l.depot_garantie) > 0 ? fmtMontant(l.depot_garantie) : ''}</td>}
-                                {cols.refact && <td className="num">{aRenseigner(l, l.budget_charges_annuel)}</td>}
-                                {cols.refact && <td className="num">{aRenseigner(l, l.taxe_fonciere_annuelle)}</td>}
+                                {cols.charges && <td className="px-3 py-2.5 text-right tabular-nums text-neutral-700">{num(l.charges_mensuelles) > 0 ? fmtMontant(num(l.charges_mensuelles) * 12) : ''}</td>}
+                                {cols.depot && <td className="px-3 py-2.5 text-right tabular-nums text-neutral-700">{num(l.depot_garantie) > 0 ? fmtMontant(l.depot_garantie) : ''}</td>}
+                                {cols.refact && <td className="px-3 py-2.5 text-right tabular-nums text-neutral-700">{aRenseigner(l, l.budget_charges_annuel)}</td>}
+                                {cols.refact && <td className="px-3 py-2.5 text-right tabular-nums text-neutral-700">{aRenseigner(l, l.taxe_fonciere_annuelle)}</td>}
                                 {cols.indexation && (
-                                  <td className="tabular-nums whitespace-nowrap text-xs">
+                                  <td className="px-3 py-2.5 tabular-nums whitespace-nowrap text-xs">
+                                    {l.prochaine_indexation && <div className="text-neutral-700">Prochaine {fmtDate(l.prochaine_indexation)}</div>}
                                     {l.bail_id && (l.last_indexation_date
-                                      ? <div className="text-neutral-700">Dernière {fmtDate(l.last_indexation_date)}</div>
-                                      : <div className="text-neutral-400">Dernière –</div>)}
-                                    {l.prochaine_indexation && <div className="text-neutral-500">Prochaine {fmtDate(l.prochaine_indexation)}</div>}
+                                      ? <div className="text-neutral-500">Dernière {fmtDate(l.last_indexation_date)}</div>
+                                      : <div className="text-neutral-400">Jamais indexé</div>)}
                                   </td>
                                 )}
-                                <td className="whitespace-nowrap"><StatusBadge statut={STATUTS[st].badge}>{STATUTS[st].label}</StatusBadge></td>
+                                <td className="px-5 py-2.5 whitespace-nowrap">
+                                  <span className="inline-flex items-center gap-1.5 text-xs text-neutral-700">
+                                    <span className="w-1.5 h-1.5 rounded-full" style={{ background: PASTILLE[st] }} aria-hidden />
+                                    {STATUTS[st].label}
+                                  </span>
+                                </td>
                               </tr>
                             )
                           })}
                         </Fragment>
                       ))}
-                      {multiSci && lotsSci.some(l => l.bail_id) && (
-                        <tr>
-                          <td colSpan={3} className="text-xs font-semibold text-neutral-700">Sous-total {g.sci.sci_name}</td>
-                          <td className="num font-semibold">{fmtMontant(stLoyer)}</td>
-                          {cols.charges && <td className="num font-semibold">{fmtMontant(stCharges)}</td>}
-                          {cols.depot && <td className="num font-semibold">{fmtMontant(stDepot)}</td>}
-                          {cols.refact && <td className="num font-semibold">{fmtMontant(stBudget)}</td>}
-                          {cols.refact && <td className="num font-semibold">{fmtMontant(stTaxe)}</td>}
-                          <td colSpan={1 + (cols.indexation ? 1 : 0)} />
-                        </tr>
-                      )}
                     </Fragment>
                   )
                 })}
-                {filtrees.some(l => l.bail_id) && <tr style={{ backgroundColor: '#111111' }}>
-                  <td colSpan={3} className="font-heading font-semibold" style={{ color: '#FFFFFF', borderBottom: 0 }}>
-                    Total {filtreStatut || recherche ? 'sélection' : 'général'}
-                    <span className="ml-2 text-xs font-normal" style={{ color: '#BDBDBD' }}>
-                      soit {fmtMontant(totalFiltre.loyer / 12, 0)} HT par mois
-                    </span>
-                  </td>
-                  <td className="num font-semibold" style={{ color: '#FFFFFF', borderBottom: 0 }}>{fmtMontant(totalFiltre.loyer)}</td>
-                  {cols.charges && <td className="num font-semibold" style={{ color: '#FFFFFF', borderBottom: 0 }}>{fmtMontant(totalFiltre.charges)}</td>}
-                  {cols.depot && <td className="num font-semibold" style={{ color: '#FFFFFF', borderBottom: 0 }}>{fmtMontant(totalFiltre.depot)}</td>}
-                  {cols.refact && <td className="num font-semibold" style={{ color: '#FFFFFF', borderBottom: 0 }}>{fmtMontant(totalFiltre.budget)}</td>}
-                  {cols.refact && <td className="num font-semibold" style={{ color: '#FFFFFF', borderBottom: 0 }}>{fmtMontant(totalFiltre.taxe)}</td>}
-                  <td colSpan={1 + (cols.indexation ? 1 : 0)} style={{ borderBottom: 0 }} />
-                </tr>}
               </tbody>
+              {filtrees.some(l => l.bail_id) && (
+                <tfoot>
+                  <tr className="border-t-2 border-neutral-900">
+                    <td colSpan={3} className="px-5 py-3 font-semibold text-neutral-900">
+                      Total {filtreStatut || recherche ? 'de la sélection' : ''}
+                      <span className="ml-2 text-xs font-normal text-neutral-500">soit {fmtMontant(totalFiltre.loyer / 12, 0)} HT par mois</span>
+                    </td>
+                    <td className="px-3 py-3 text-right tabular-nums font-semibold text-neutral-900">{fmtMontant(totalFiltre.loyer)}</td>
+                    {cols.charges && <td className="px-3 py-3 text-right tabular-nums font-medium">{fmtMontant(totalFiltre.charges)}</td>}
+                    {cols.depot && <td className="px-3 py-3 text-right tabular-nums font-medium">{fmtMontant(totalFiltre.depot)}</td>}
+                    {cols.refact && <td className="px-3 py-3 text-right tabular-nums font-medium">{fmtMontant(totalFiltre.budget)}</td>}
+                    {cols.refact && <td className="px-3 py-3 text-right tabular-nums font-medium">{fmtMontant(totalFiltre.taxe)}</td>}
+                    <td colSpan={1 + (cols.indexation ? 1 : 0)} />
+                  </tr>
+                </tfoot>
+              )}
             </table>
           </div>
         )}

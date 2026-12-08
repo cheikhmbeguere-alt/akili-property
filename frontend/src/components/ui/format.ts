@@ -1,18 +1,21 @@
 // Formats français (charte AKILI) : virgule décimale, espace insécable fine,
 // montants « 3 150,00 € », pourcentages « 6,4 % », dates « jj/mm/aaaa ».
+// L'espace fine (U+202F) d'Intl n'existe pas dans les graisses semi-bold et bold
+// de la police : « 48210,55 ». On la remplace par l'espace insécable classique.
+const espaces = (s: string) => s.replace(/\u202F/g, '\u00A0')
 const nb = (min: number, max: number) =>
   new Intl.NumberFormat('fr-FR', { minimumFractionDigits: min, maximumFractionDigits: max })
 
 export function fmtNombre(v: number | string | null | undefined, decimales = 0): string {
   const n = Number(v ?? 0)
   if (!Number.isFinite(n)) return '–'
-  return nb(decimales, decimales).format(n)
+  return espaces(nb(decimales, decimales).format(n))
 }
 
 export function fmtMontant(v: number | string | null | undefined, decimales = 2): string {
   const n = Number(v ?? 0)
   if (!Number.isFinite(n)) return '–'
-  return new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR', minimumFractionDigits: decimales, maximumFractionDigits: decimales }).format(n)
+  return espaces(new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR', minimumFractionDigits: decimales, maximumFractionDigits: decimales }).format(n))
 }
 
 export function fmtPourcent(v: number | string | null | undefined, decimales = 1): string {

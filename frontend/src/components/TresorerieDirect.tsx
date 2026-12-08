@@ -1,10 +1,6 @@
 import { Fragment, useState } from 'react'
 import { ChevronRight } from 'lucide-react'
-import { Card, fmtMontant as fmtBrut } from './ui'
-
-// L'espace fine insécable (U+202F) du format français n'existe pas dans la
-// graisse semi-bold de la police : « 48210,55 ». Espace insécable classique.
-const fmtMontant = (v: number) => fmtBrut(v).replace(/\u202F/g, '\u00A0')
+import { Card, fmtMontant } from './ui'
 
 // Bloc « Trésorerie » de l'accueil, dans l'esprit Pennylane / Qonto :
 // un solde total en tête, puis un tableau où chaque société est UNE ligne
