@@ -218,7 +218,17 @@ async function generateForMonth(
   }
 }
 
+// Génération suspendue le 08/12/2026 : l'ancien modèle facturait au nom de
+// l'immeuble, numérotait sur l'identifiant de la base (commun à tout le groupe)
+// et émettait sans brouillon. Elle rouvrira avec les brouillons par société.
+const GENERATION_SUSPENDUE = true;
+
 export const generateQuittances = async (req: AuthRequest, res: Response) => {
+  if (GENERATION_SUSPENDUE) {
+    return res.status(503).json({
+      error: 'Génération des quittances suspendue : nouvelle version en préparation (brouillons modifiables, numérotation par société, modèle du client).',
+    });
+  }
   try {
     const { mois, annee, bail_ids, toute_annee } = req.body;
 
