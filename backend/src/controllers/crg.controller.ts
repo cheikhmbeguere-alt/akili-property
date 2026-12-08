@@ -75,6 +75,7 @@ async function fetchCRGData(
       SELECT
         im.id               AS immeuble_id,
         im.name             AS immeuble_name,
+        (SELECT string_agg(DISTINCT s.name, ', ') FROM sci_immeuble si JOIN sci s ON s.id = si.sci_id WHERE si.immeuble_id = im.id) AS sci_name,
         lo.id               AS lot_id,
         lo.code             AS lot_code,
         lo.name             AS lot_name,
@@ -108,7 +109,7 @@ async function fetchCRGData(
         GROUP BY bail_id
       ) enc ON enc.bail_id = b.id
       WHERE b.status = 'actif' AND b.start_date <= $1::date ${immFilter} ${sciFilter}
-      ORDER BY im.name, lo.code
+      ORDER BY sci_name NULLS LAST, im.name, lo.code
     `, p);
     bauxRows = r.rows;
 
@@ -123,6 +124,7 @@ async function fetchCRGData(
       SELECT
         im.id               AS immeuble_id,
         im.name             AS immeuble_name,
+        (SELECT string_agg(DISTINCT s.name, ', ') FROM sci_immeuble si JOIN sci s ON s.id = si.sci_id WHERE si.immeuble_id = im.id) AS sci_name,
         lo.id               AS lot_id,
         lo.code             AS lot_code,
         lo.name             AS lot_name,
@@ -155,7 +157,7 @@ async function fetchCRGData(
         GROUP BY bail_id
       ) enc ON enc.bail_id = b.id
       WHERE b.status = 'actif' ${immFilter} ${sciFilter}
-      ORDER BY im.name, lo.code
+      ORDER BY sci_name NULLS LAST, im.name, lo.code
     `, p);
     bauxRows = r.rows;
   }
@@ -166,11 +168,12 @@ async function fetchCRGData(
   const vSciFilter = buildSciFilter(vp.length + 1, vp);
   const vacantsResult = await pool.query(`
     SELECT lo.code AS lot_code, lo.name AS lot_name, lo.type AS lot_type,
-           lo.surface, im.id AS immeuble_id, im.name AS immeuble_name
+           lo.surface, im.id AS immeuble_id, im.name AS immeuble_name,
+           (SELECT string_agg(DISTINCT s.name, ', ') FROM sci_immeuble si JOIN sci s ON s.id = si.sci_id WHERE si.immeuble_id = im.id) AS sci_name
     FROM lots lo
     JOIN immeubles im ON lo.immeuble_id = im.id
     WHERE NOT EXISTS (SELECT 1 FROM baux b WHERE b.lot_id = lo.id AND b.status = 'actif') ${vf} ${vSciFilter}
-    ORDER BY im.name, lo.code
+    ORDER BY sci_name NULLS LAST, im.name, lo.code
   `, vp);
 
   const baux = bauxRows.map(r => ({
@@ -354,7 +357,7 @@ export const exportCRGExcel = async (req: AuthRequest, res: Response) => {
     for (const r of baux) {
       if (r.immeuble_name !== lastImmeuble) {
         if (lastImmeuble !== '') ws.addRow([]);
-        const immRow = ws.addRow([`🏢  ${r.immeuble_name}`]);
+        const immRow = ws.addRow([r.sci_name ? `${r.sci_name}  ·  ${r.immeuble_name}` : r.immeuble_name]);
         ws.mergeCells(`A${immRow.number}:${lastCol}${immRow.number}`);
         immRow.height = 18;
         immRow.getCell(1).font  = { name: 'Calibri', bold: true, size: 10, color: { argb: 'FF1E3A5F' } };

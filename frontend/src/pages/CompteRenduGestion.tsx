@@ -94,10 +94,10 @@ export default function CompteRenduGestion() {
   // Grouper les baux par immeuble
   const groups = useMemo(() => {
     if (!data?.baux?.length) return []
-    const map = new Map<number, { immeuble_name: string; baux: any[] }>()
+    const map = new Map<number, { immeuble_name: string; sci_name: string | null; baux: any[] }>()
     for (const b of data.baux) {
       if (!map.has(b.immeuble_id)) {
-        map.set(b.immeuble_id, { immeuble_name: b.immeuble_name, baux: [] })
+        map.set(b.immeuble_id, { immeuble_name: b.immeuble_name, sci_name: b.sci_name ?? null, baux: [] })
       }
       map.get(b.immeuble_id)!.baux.push(b)
     }
@@ -260,7 +260,9 @@ export default function CompteRenduGestion() {
             >
               <option value="">Tous les immeubles</option>
               {immeubles.map((im: any) => (
-                <option key={im.id} value={im.id}>{im.name}</option>
+                <option key={im.id} value={im.id}>
+                  {im.sci_links?.length ? `${im.sci_links.map((l: any) => l.sci_name).join(', ')} · ${im.name}` : im.name}
+                </option>
               ))}
             </select>
           </div>
@@ -337,7 +339,11 @@ export default function CompteRenduGestion() {
                 {/* En-tête immeuble */}
                 <div className="px-5 py-3 flex items-center gap-3 border-b border-neutral-200 bg-akili-ivory">
                   <Building2 size={16} strokeWidth={1.5} className="text-neutral-700" aria-hidden />
-                  <span className="font-semibold text-sm font-heading text-neutral-900">{group.immeuble_name}</span>
+                  {group.sci_name && (
+                    <span className="font-semibold text-sm font-heading text-neutral-900">{group.sci_name}</span>
+                  )}
+                  {group.sci_name && <span className="text-sm" style={{ color: '#A3A3A3' }} aria-hidden>·</span>}
+                  <span className={group.sci_name ? 'text-sm text-neutral-700' : 'font-semibold text-sm font-heading text-neutral-900'}>{group.immeuble_name}</span>
                   <span className="text-xs" style={{ color: '#6B6B6B' }}>
                     {group.baux.length} bail{group.baux.length !== 1 ? 's' : ''}
                   </span>
@@ -492,6 +498,7 @@ export default function CompteRenduGestion() {
             <table className="table-akili">
               <thead>
                 <tr>
+                  <th style={{ textAlign: 'left' }}>SCI</th>
                   <th style={{ textAlign: 'left' }}>Immeuble</th>
                   <th style={{ textAlign: 'left' }}>Lot</th>
                   <th style={{ textAlign: 'left' }}>Désignation</th>
@@ -502,6 +509,7 @@ export default function CompteRenduGestion() {
               <tbody>
                 {data.lots_vacants.map((v: any, i: number) => (
                   <tr key={i} className="table-row-hover">
+                    <td className="px-4 py-2.5 text-xs font-semibold" style={{ color: '#111111' }}>{v.sci_name || '—'}</td>
                     <td className="px-4 py-2.5 text-xs" style={{ color: '#2B2B2B' }}>{v.immeuble_name}</td>
                     <td className="px-4 py-2.5 text-xs font-semibold" style={{ color: '#111111' }}>{v.lot_code}</td>
                     <td className="px-4 py-2.5 text-xs" style={{ color: '#6B6B6B' }}>{v.lot_name || '—'}</td>
