@@ -1,11 +1,14 @@
 import { Response } from 'express';
 import pool from '../config/database';
-import { AuthRequest } from '../middleware/auth.middleware';
+import { AuthRequest, resolveRequestSciIds } from '../middleware/auth.middleware';
 
 // ─── GET /api/depot-garantie ───────────────────────────────────────────────────
 // Vue d'ensemble : tous les baux (actifs + terminés avec sortie < 6 mois)
 export const getDepotGarantie = async (req: AuthRequest, res: Response) => {
   try {
+    // Périmètre client / société : jamais les baux d'un autre client
+    const sciIds = await resolveRequestSciIds(req);
+    if (sciIds !== null && sciIds.length === 0) return res.json([]);
     const result = await pool.query(`
       SELECT
         b.id                          AS bail_id,
@@ -56,8 +59,9 @@ export const getDepotGarantie = async (req: AuthRequest, res: Response) => {
       LEFT JOIN sorties_locataires sl ON sl.bail_id = b.id
       WHERE b.status IN ('actif', 'terminé')
         AND (b.depot_garantie > 0 OR b.status = 'actif')
+        AND ($1::int[] IS NULL OR i.id IN (SELECT immeuble_id FROM sci_immeuble WHERE sci_id = ANY($1::int[])))
       ORDER BY b.status ASC, i.name ASC, lot.code ASC
-    `);
+    `, [sciIds]);
 
     res.json(result.rows);
   } catch (error) {

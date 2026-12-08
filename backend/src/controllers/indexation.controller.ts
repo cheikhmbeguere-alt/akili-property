@@ -1,12 +1,14 @@
 import { Response } from 'express';
 import pool from '../config/database';
-import { AuthRequest } from '../middleware/auth.middleware';
+import { AuthRequest, resolveRequestSciIds } from '../middleware/auth.middleware';
 
 // ─── GET /indexations/a-faire ─────────────────────────────────────────────────
 // Baux actifs avec indexation applicable dont la date est dépassée cette année
 // et qui n'ont pas encore été indexés cette année.
-export const getBauxAIndexer = async (_req: AuthRequest, res: Response) => {
+export const getBauxAIndexer = async (req: AuthRequest, res: Response) => {
   try {
+    const sciIds = await resolveRequestSciIds(req);
+    if (sciIds !== null && sciIds.length === 0) return res.json([]);
     const result = await pool.query(`
       SELECT
         b.id            AS bail_id,
@@ -94,6 +96,7 @@ export const getBauxAIndexer = async (_req: AuthRequest, res: Response) => {
         LIMIT 1
       ) last_ix ON true
       WHERE b.status = 'actif'
+        AND ($1::int[] IS NULL OR lo.immeuble_id IN (SELECT immeuble_id FROM sci_immeuble WHERE sci_id = ANY($1::int[])))
         AND b.indexation_applicable = true
         AND b.indice_id IS NOT NULL
         AND b.indice_base_value IS NOT NULL
@@ -118,7 +121,7 @@ export const getBauxAIndexer = async (_req: AuthRequest, res: Response) => {
           )
         )
       ORDER BY date_prevue ASC
-    `);
+    `, [sciIds]);
 
     res.json(result.rows.map(r => ({
       ...r,
@@ -410,8 +413,10 @@ export const getRattrapage = async (req: AuthRequest, res: Response) => {
 };
 
 // ─── GET /indexations/historique ─────────────────────────────────────────────
-export const getHistorique = async (_req: AuthRequest, res: Response) => {
+export const getHistorique = async (req: AuthRequest, res: Response) => {
   try {
+    const sciIds = await resolveRequestSciIds(req);
+    if (sciIds !== null && sciIds.length === 0) return res.json([]);
     const result = await pool.query(`
       SELECT
         ix.*,
@@ -430,9 +435,10 @@ export const getHistorique = async (_req: AuthRequest, res: Response) => {
       JOIN immeubles im  ON lo.immeuble_id  = im.id
       JOIN locataires loc ON b.locataire_id = loc.id
       LEFT JOIN indices i ON b.indice_id   = i.id
+      WHERE ($1::int[] IS NULL OR lo.immeuble_id IN (SELECT immeuble_id FROM sci_immeuble WHERE sci_id = ANY($1::int[])))
       ORDER BY ix.indexation_date DESC
       LIMIT 200
-    `);
+    `, [sciIds]);
     res.json(result.rows.map(r => ({
       ...r,
       ancien_loyer_ht:  parseFloat(r.ancien_loyer_ht),

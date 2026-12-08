@@ -6,7 +6,8 @@ import type { ImmeubleCarte } from '../components/Patrimoine3D'
 
 // three.js est lourd : la carte 3D se charge à part, après le reste de l'accueil
 const PatrimoineAccueil = lazy(() => import('../components/PatrimoineAccueil'))
-import { BarChart, Bar, XAxis, Tooltip, ResponsiveContainer, PieChart, Pie, Cell, Legend } from 'recharts'
+import { Tooltip, ResponsiveContainer, PieChart, Pie, Cell, Legend } from 'recharts'
+import TresorerieDirect from '../components/TresorerieDirect'
 import { differenceInDays, addMonths } from 'date-fns'
 import { Wallet, Gauge, FileSignature, Users, Building2, CreditCard, AlertTriangle, Receipt, ArrowRight } from 'lucide-react'
 import { useRole } from '../hooks/useRole'
@@ -28,7 +29,7 @@ export default function Dashboard() {
     staleTime: 60_000,
   })
   // La carte suit la société choisie dans le menu (toutes par défaut)
-  const { selectedSciId } = useSci()
+  const { selectedSciId, selectedClientId } = useSci()
   const { data: patrimoine } = useQuery<{ immeubles: ImmeubleCarte[] }>({
     queryKey: ['patrimoine', selectedSciId],
     queryFn: async () => (await reportsAPI.getPatrimoine(selectedSciId ?? undefined)).data,
@@ -36,8 +37,10 @@ export default function Dashboard() {
     retry: false,
   })
   const { data: treasuryData, isLoading: treasuryLoading, error: treasuryError } = useQuery({
-    queryKey: ['treasury'],
-    queryFn: async () => (await pennylaneAPI.getTreasury()).data,
+    // Le périmètre (client, société) fait partie de la clé : jamais de soldes
+    // d'un autre client servis depuis le cache
+    queryKey: ['treasury', selectedClientId, selectedSciId],
+    queryFn: async () => (await pennylaneAPI.getTreasury(selectedSciId ?? undefined)).data,
     staleTime: 5 * 60_000, // rafraîchi toutes les 5 min
     retry: false,
   })
@@ -312,59 +315,7 @@ export default function Dashboard() {
       </div>
 
       {/* Trésorerie Pennylane : seulement si au moins une société a des comptes lisibles */}
-      {tresorerieVisible && (
-        <Card className="mb-6" title="Trésorerie en direct"
-          actions={
-            <div className="text-right">
-              <div className="text-[11px] font-semibold uppercase font-heading text-neutral-500" style={{ letterSpacing: '0.08em' }}>Total consolidé</div>
-              <div className="text-xl font-semibold font-heading tabular-nums" style={{ color: (treasuryData?.grand_total || 0) >= 0 ? '#111111' : '#B3261E' }}>
-                {fmtMontant(treasuryData?.grand_total || 0)}
-              </div>
-            </div>
-          }>
-          <div className="space-y-3">
-            {scisLisibles.map((sci: any) => (
-              <div key={sci.sci_id}>
-                <div className="flex items-center justify-between py-2 border-b border-neutral-200">
-                  <span className="text-sm font-medium text-neutral-900">{sci.sci_name}</span>
-                  <span className="text-sm font-semibold tabular-nums" style={{ color: sci.total_balance >= 0 ? '#111111' : '#B3261E' }}>
-                    {fmtMontant(sci.total_balance || 0)}
-                  </span>
-                </div>
-                {(sci.accounts || []).map((acc: any) => (
-                  <div key={acc.id} className="flex items-center justify-between px-3 py-1.5 border-b border-neutral-200">
-                    <div className="text-xs text-neutral-500">
-                      {acc.name}
-                      {acc.iban && <span className="ml-2 font-mono">{acc.iban.slice(-4).padStart(acc.iban.length, '•').slice(-12)}</span>}
-                    </div>
-                    <span className="text-xs font-medium tabular-nums" style={{ color: acc.balance >= 0 ? '#2B2B2B' : '#B3261E' }}>
-                      {fmtMontant(acc.balance)}
-                    </span>
-                  </div>
-                ))}
-                {(sci.monthly_flow || []).length > 0 && (
-                  <div className="mt-2 mb-3" style={{ height: '60px' }}>
-                    <ResponsiveContainer width="100%" height="100%">
-                      <BarChart data={sci.monthly_flow} barGap={2} barCategoryGap="20%">
-                        <XAxis dataKey="month" tick={{ fontSize: 9, fill: '#6B6B6B' }} tickLine={false} axisLine={false} />
-                        <Tooltip
-                          formatter={(val: any, name: string) => [
-                            fmtMontant(parseFloat(val)),
-                            name === 'income' ? 'Encaissements' : 'Dépenses',
-                          ]}
-                          contentStyle={INFOBULLE}
-                        />
-                        <Bar dataKey="income"   fill="#111111" radius={[2,2,0,0]} />
-                        <Bar dataKey="expenses" fill="#CFCFCF" radius={[2,2,0,0]} />
-                      </BarChart>
-                    </ResponsiveContainer>
-                  </div>
-                )}
-              </div>
-            ))}
-          </div>
-        </Card>
-      )}
+      {tresorerieVisible && <TresorerieDirect societes={scisLisibles} />}
       {isAdmin && !treasuryLoading && (treasuryError || scisARenouveler > 0) && (
         <p className="text-xs text-neutral-500 mb-6">
           {treasuryError

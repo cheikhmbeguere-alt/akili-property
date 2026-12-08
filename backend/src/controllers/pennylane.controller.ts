@@ -1,7 +1,7 @@
 import { Response } from 'express';
 import pool from '../config/database';
 import { BailRapprochable, clePayeur, clientPropose, rapprocher } from '../services/rapprochement.service';
-import { AuthRequest } from '../middleware/auth.middleware';
+import { AuthRequest, getAuthorizedSciIds, resolveRequestSciIds } from '../middleware/auth.middleware';
 
 const PENNYLANE_BASE = 'https://app.pennylane.com/api/external/v2';
 
@@ -298,16 +298,26 @@ export const importBatch = async (req: AuthRequest, res: Response) => {
 };
 
 // ─── GET /pennylane/treasury ──────────────────────────────────────────────────
-// Retourne les soldes bancaires en direct pour toutes les SCI configurées
+// Retourne les soldes bancaires en direct des SCI du périmètre demandé :
+// la société choisie (sci_id), sinon le client choisi (tenant_id, superadmin),
+// sinon toutes les SCI autorisées. Ne jamais se reposer sur la seule RLS :
+// pour un superadmin elle laisse tout passer, tous clients confondus.
 export const getTreasury = async (req: AuthRequest, res: Response) => {
   try {
+    const { id: userId, role, tenantId } = req.user!;
+    const demandees = await resolveRequestSciIds(req);
+    const autorisees = await getAuthorizedSciIds(userId, role, tenantId ?? null);
+    const perimetre = demandees === null ? autorisees : demandees.filter(id => autorisees.includes(id));
+    if (perimetre.length === 0) return res.json({ scis: [], grand_total: 0 });
+
     const scis = await pool.query(`
       SELECT id, name, pennylane_api_token, pennylane_company_id
       FROM sci
-      WHERE pennylane_api_token IS NOT NULL
-         OR (pennylane_company_id IS NOT NULL AND $1::boolean)
+      WHERE id = ANY($2::int[])
+        AND (pennylane_api_token IS NOT NULL
+             OR (pennylane_company_id IS NOT NULL AND $1::boolean))
       ORDER BY name
-    `, [Boolean(process.env.PENNYLANE_FIRM_TOKEN?.trim())]);
+    `, [Boolean(process.env.PENNYLANE_FIRM_TOKEN?.trim()), perimetre]);
 
     const results = await Promise.all(scis.rows.map(async (sci: any) => {
       const acces = accesDepuis(sci)!;

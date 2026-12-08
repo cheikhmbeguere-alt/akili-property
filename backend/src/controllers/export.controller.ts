@@ -3,7 +3,7 @@ import ExcelJS from 'exceljs';
 import fs from 'fs';
 import path from 'path';
 import pool from '../config/database';
-import { AuthRequest } from '../middleware/auth.middleware';
+import { AuthRequest, resolveRequestSciIds } from '../middleware/auth.middleware';
 
 const MOIS_FR = ['', 'Janvier', 'Février', 'Mars', 'Avril', 'Mai', 'Juin',
                  'Juillet', 'Août', 'Septembre', 'Octobre', 'Novembre', 'Décembre'];
@@ -12,6 +12,9 @@ export const exportEtatLocatif = async (req: AuthRequest, res: Response) => {
   try {
     const { date } = req.query;
     const refDate = date ? String(date) : new Date().toISOString().split('T')[0];
+    // Périmètre client / société : jamais les lots d'un autre client
+    const sciIds = await resolveRequestSciIds(req);
+    if (sciIds !== null && sciIds.length === 0) return res.status(403).json({ error: 'Aucune société accessible' });
 
     // ── Requête état locatif à la date de référence ──────────────────────────
     const result = await pool.query(`
@@ -62,8 +65,9 @@ export const exportEtatLocatif = async (req: AuthRequest, res: Response) => {
         AND (b.end_date IS NULL OR b.end_date >= $1::date)
         AND b.status    = 'actif'
       LEFT JOIN locataires loc ON b.locataire_id = loc.id
+      WHERE ($2::int[] IS NULL OR i.id IN (SELECT immeuble_id FROM sci_immeuble WHERE sci_id = ANY($2::int[])))
       ORDER BY i.name, lot.code
-    `, [refDate]);
+    `, [refDate, sciIds]);
 
     const rows = result.rows;
 
@@ -278,13 +282,12 @@ export const exportFEC = async (req: AuthRequest, res: Response) => {
     const { annee, sci_id } = req.query;
     const y = annee ? parseInt(String(annee)) : new Date().getFullYear();
 
-    let whereClause = `WHERE EXTRACT(YEAR FROM e.payment_date) = $1`;
-    const params: any[] = [y];
-
-    if (sci_id) {
-      whereClause += ` AND si.sci_id = $2`;
-      params.push(parseInt(String(sci_id)));
-    }
+    // sci_id passe par resolveRequestSciIds : une société hors périmètre ne
+    // renvoie rien, et sans société on s'en tient au client choisi
+    const sciIds = await resolveRequestSciIds(req);
+    if (sciIds !== null && sciIds.length === 0) return res.status(403).json({ error: 'Aucune société accessible' });
+    const whereClause = `WHERE EXTRACT(YEAR FROM e.payment_date) = $1 AND ($2::int[] IS NULL OR si.sci_id = ANY($2::int[]))`;
+    const params: any[] = [y, sciIds];
 
     const result = await pool.query(`
       SELECT

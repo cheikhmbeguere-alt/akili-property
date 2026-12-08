@@ -103,11 +103,21 @@ export const quittancesAPI = {
   cancel: (id: number)                        => api.delete(`/quittances/${id}`),
 }
 
+// Les exports passent par fetch (téléchargement de fichier), donc hors de
+// l'intercepteur axios : on y ajoute nous-mêmes le client choisi.
+function avecClient(params: URLSearchParams): URLSearchParams {
+  let client: string | null = null
+  try { client = localStorage.getItem('akili_selected_client') } catch { /* sans stockage */ }
+  if (client && !params.has('sci_id')) params.set('tenant_id', client)
+  return params
+}
+
 export const exportAPI = {
   etatLocatif: async (date: string) => {
     const token = localStorage.getItem('token')
     const baseURL = import.meta.env.VITE_API_URL ?? '/api'
-    const response = await fetch(`${baseURL}/export/etat-locatif?date=${date}`, {
+    const params = avecClient(new URLSearchParams({ date }))
+    const response = await fetch(`${baseURL}/export/etat-locatif?${params}`, {
       headers: { Authorization: `Bearer ${token}` }
     })
     if (!response.ok) throw new Error('Erreur export Excel')
@@ -124,6 +134,7 @@ export const exportAPI = {
     const baseURL = import.meta.env.VITE_API_URL ?? '/api'
     const params = new URLSearchParams({ annee: String(annee) })
     if (sciId) params.append('sci_id', String(sciId))
+    avecClient(params)
     const response = await fetch(`${baseURL}/export/fec?${params}`, {
       headers: { Authorization: `Bearer ${token}` }
     })
@@ -190,7 +201,7 @@ export const pennylaneAPI = {
   getTransactions:  (sciId: number, params?: any)          => api.get('/pennylane/transactions', { params: { sci_id: sciId, ...params } }),
   importOne:        (data: any)                            => api.post('/pennylane/import', data),
   importBatch:      (items: any[])                         => api.post('/pennylane/import-batch', { items }),
-  getTreasury:      ()                                     => api.get('/pennylane/treasury'),
+  getTreasury:      (sciId?: number)                       => api.get('/pennylane/treasury', { params: sciId ? { sci_id: sciId } : undefined }),
   getLiens:         (sciId: number)                        => api.get('/pennylane/liens', { params: { sci_id: sciId } }),
   saveLiens:        (sciId: number, liens: any[])          => api.put('/pennylane/liens', { sci_id: sciId, liens }),
   synchroniser:     (sciId: number, depuis?: string)       => api.post('/pennylane/synchroniser', { sci_id: sciId, depuis }),
