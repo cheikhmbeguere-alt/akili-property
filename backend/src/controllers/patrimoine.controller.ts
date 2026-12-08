@@ -57,13 +57,17 @@ export const getPatrimoine = async (req: AuthRequest, res: Response) => {
         ORDER BY p.city NULLS LAST, p.name`, params);
 
     let r = await lire();
-    const aGeocoder = r.rows.filter((x: any) => x.latitude == null && x.geocode_at == null).slice(0, A_GEOCODER_PAR_APPEL);
+    // Jamais tenté, ou échec de plus d'un jour (adresse corrigée, service amélioré)
+    const unJour = Date.now() - 24 * 3600 * 1000;
+    const aGeocoder = r.rows
+      .filter((x: any) => x.latitude == null && (x.geocode_at == null || new Date(x.geocode_at).getTime() < unJour))
+      .slice(0, A_GEOCODER_PAR_APPEL);
     if (aGeocoder.length) {
       for (const x of aGeocoder) {
         const pos = await geocoder(x.address, x.postal_code, x.city);
         await pool.query(
           `UPDATE immeubles SET latitude = $2, longitude = $3, geocode_at = NOW(),
-                  postal_code = COALESCE(postal_code, $4)
+                  postal_code = COALESCE($4, postal_code)
             WHERE id = $1`,
           [x.id, pos?.latitude ?? null, pos?.longitude ?? null, pos?.code_postal ?? null]);
       }

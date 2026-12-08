@@ -78,6 +78,9 @@ export function codePostal(insee: string): string | null {
   const m = /^(75|13|69)(\d{3})$/.exec(insee);
   if (!m) return null;
   const n = Number(m[2]);
+  // Paris 16e : deux codes postaux (75016 au sud, 75116 au nord, villa Saïd par
+  // exemple) ; on laisse le géocodage le trouver plutôt que de se tromper.
+  if (m[1] === '75' && n === 116) return null;
   if (m[1] === '75' && n >= 101 && n <= 120) return `750${String(n - 100).padStart(2, '0')}`;
   if (m[1] === '13' && n >= 201 && n <= 216) return `130${String(n - 200).padStart(2, '0')}`;
   if (m[1] === '69' && n >= 381 && n <= 389) return `6900${n - 380}`;
