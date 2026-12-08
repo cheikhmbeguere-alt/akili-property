@@ -104,6 +104,17 @@ export default function CompteRenduGestion() {
     return Array.from(map.values())
   }, [data])
 
+  // Regrouper les immeubles par SCI (le backend trie déjà par SCI)
+  const sciGroups = useMemo(() => {
+    const out: { sci_name: string | null; groups: typeof groups }[] = []
+    for (const g of groups) {
+      const last = out[out.length - 1]
+      if (last && last.sci_name === g.sci_name) last.groups.push(g)
+      else out.push({ sci_name: g.sci_name, groups: [g] })
+    }
+    return out
+  }, [groups])
+
   const periodeLabel = data?.periode?.label ?? ''
   const isDateMode   = mode === 'date'
 
@@ -326,8 +337,31 @@ export default function CompteRenduGestion() {
           <EmptyState icon={FileText} title="Aucun bail actif pour cette période" />
         </div>
       ) : (
-        <div className="space-y-4 mb-6">
-          {groups.map(group => {
+        <div className="space-y-8 mb-6">
+          {sciGroups.map(sg => {
+            const bauxSci    = sg.groups.flatMap(g => g.baux)
+            const sciAttendu = bauxSci.reduce((s: number, b: any) => s + b.loyer_attendu, 0)
+            const sciEnc     = bauxSci.reduce((s: number, b: any) => s + b.encaisse_periode, 0)
+            const sciSolde   = bauxSci.reduce((s: number, b: any) => s + b.solde_periode, 0)
+            return (
+            <section key={sg.sci_name ?? '—'}>
+              {/* En-tête SCI : nom une seule fois, total de la SCI à droite */}
+              <div className="mb-3">
+                <div className="h-[3px] w-12 bg-akili-gold mb-2" aria-hidden />
+                <div className="flex flex-wrap items-baseline gap-x-6 gap-y-1">
+                  <h2 className="font-heading font-semibold text-base text-neutral-900">{sg.sci_name ?? 'Sans SCI'}</h2>
+                  <span className="text-xs" style={{ color: '#6B6B6B' }}>
+                    {sg.groups.length} immeuble{sg.groups.length !== 1 ? 's' : ''} · {bauxSci.length} bail{bauxSci.length !== 1 ? 's' : ''}
+                  </span>
+                  <div className="ml-auto flex gap-6 text-xs tabular-nums">
+                    <span style={{ color: '#6B6B6B' }}>Attendu <strong className="font-semibold" style={{ color: '#111111' }}>{fmt(sciAttendu)}</strong></span>
+                    <span style={{ color: '#6B6B6B' }}>Encaissé <strong className="font-semibold" style={{ color: '#111111' }}>{fmt(sciEnc)}</strong></span>
+                    <span style={{ color: '#6B6B6B' }}>Solde <strong className="font-semibold" style={{ color: sciSolde > 0.01 ? '#B3261E' : '#111111' }}>{sciSolde > 0.01 ? `+${fmt(sciSolde)}` : fmt(sciSolde)}</strong></span>
+                  </div>
+                </div>
+              </div>
+              <div className="space-y-4">
+          {sg.groups.map(group => {
             const totalAttendu = group.baux.reduce((s: number, b: any) => s + b.loyer_attendu, 0)
             const totalEnc     = group.baux.reduce((s: number, b: any) => s + b.encaisse_periode, 0)
             const totalSolde   = group.baux.reduce((s: number, b: any) => s + b.solde_periode, 0)
@@ -339,11 +373,7 @@ export default function CompteRenduGestion() {
                 {/* En-tête immeuble */}
                 <div className="px-5 py-3 flex items-center gap-3 border-b border-neutral-200 bg-akili-ivory">
                   <Building2 size={16} strokeWidth={1.5} className="text-neutral-700" aria-hidden />
-                  {group.sci_name && (
-                    <span className="font-semibold text-sm font-heading text-neutral-900">{group.sci_name}</span>
-                  )}
-                  {group.sci_name && <span className="text-sm" style={{ color: '#A3A3A3' }} aria-hidden>·</span>}
-                  <span className={group.sci_name ? 'text-sm text-neutral-700' : 'font-semibold text-sm font-heading text-neutral-900'}>{group.immeuble_name}</span>
+                  <span className="font-semibold text-sm font-heading text-neutral-900">{group.immeuble_name}</span>
                   <span className="text-xs" style={{ color: '#6B6B6B' }}>
                     {group.baux.length} bail{group.baux.length !== 1 ? 's' : ''}
                   </span>
@@ -479,6 +509,10 @@ export default function CompteRenduGestion() {
                   </table>
                 </div>
               </div>
+            )
+          })}
+              </div>
+            </section>
             )
           })}
         </div>
