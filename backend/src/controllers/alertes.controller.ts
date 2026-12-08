@@ -120,7 +120,7 @@ export const getAlertes = async (req: AuthRequest, res: Response) => {
           SELECT 1 FROM quittances q
           WHERE q.bail_id = b.id
             AND q.period_start = $${pIdx}
-            AND q.status != 'annule'
+            AND q.status NOT IN ('annule', 'brouillon')
         )
         ${sciClause}
       ORDER BY b.code ASC

@@ -178,7 +178,7 @@ export const getQuittances = async (req: PortailRequest, res: Response) => {
               q.is_prorata, q.prorata_jours, q.prorata_total
        FROM quittances q
        JOIN baux b ON b.id = q.bail_id
-       WHERE b.locataire_id = $1 AND q.status != 'annule'
+       WHERE b.locataire_id = $1 AND q.status NOT IN ('annule', 'brouillon')
        ORDER BY q.period_start DESC`,
       [locataireId]
     );
@@ -206,7 +206,7 @@ export const downloadPdf = async (req: PortailRequest, res: Response) => {
     const check = await pool.query(
       `SELECT q.id FROM quittances q
        JOIN baux b ON b.id = q.bail_id
-       WHERE q.id = $1 AND b.locataire_id = $2 AND q.status != 'annule'`,
+       WHERE q.id = $1 AND b.locataire_id = $2 AND q.status NOT IN ('annule', 'brouillon')`,
       [quittanceId, locataireId]
     );
 

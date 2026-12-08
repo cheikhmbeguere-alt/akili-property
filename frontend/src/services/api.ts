@@ -99,6 +99,9 @@ export const quittancesAPI = {
   generate: (data: { mois?: number; annee: number; bail_ids?: number[]; toute_annee?: boolean }) =>
                                                  api.post('/quittances/generate', data),
   getPDF: (id: number)                        => api.get(`/quittances/${id}/pdf`, { responseType: 'blob' }),
+  preparerPennylane: (data: { sci_id: number; mois: number; annee: number; envoyer: boolean }) =>
+                                                 api.post('/quittances/pennylane/preparer', data),
+  synchroniserPennylane: (sci_id: number)     => api.post('/quittances/pennylane/synchroniser', { sci_id }),
   markPaid: (id: number, date?: string)       => api.post(`/quittances/${id}/paid`, { date_paiement: date }),
   cancel: (id: number)                        => api.delete(`/quittances/${id}`),
 }

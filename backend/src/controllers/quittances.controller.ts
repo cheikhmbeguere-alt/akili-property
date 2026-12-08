@@ -2,6 +2,7 @@ import { Response } from 'express';
 import PDFDocument from 'pdfkit';
 import pool from '../config/database';
 import { AuthRequest, resolveRequestSciIds } from '../middleware/auth.middleware';
+import { envoyerPdfPennylane } from './factures-pennylane.controller';
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -265,7 +266,7 @@ export const markPaid = async (req: AuthRequest, res: Response) => {
     const result = await pool.query(
       `UPDATE quittances
        SET status = 'paye', sent_date = COALESCE($1::date, CURRENT_DATE), updated_at = NOW()
-       WHERE id = $2 RETURNING *`,
+       WHERE id = $2 AND status <> 'brouillon' RETURNING *`,
       [date_paiement || null, req.params.id]
     );
     if (result.rows.length === 0) return res.status(404).json({ error: 'Quittance introuvable' });
@@ -279,7 +280,7 @@ export const markPaid = async (req: AuthRequest, res: Response) => {
 export const cancelQuittance = async (req: AuthRequest, res: Response) => {
   try {
     const result = await pool.query(
-      `UPDATE quittances SET status = 'annule', updated_at = NOW() WHERE id = $1 RETURNING *`,
+      `UPDATE quittances SET status = 'annule', updated_at = NOW() WHERE id = $1 AND status <> 'brouillon' RETURNING *`,
       [req.params.id]
     );
     if (result.rows.length === 0) return res.status(404).json({ error: 'Quittance introuvable' });
@@ -298,6 +299,9 @@ export const getPDF = async (req: AuthRequest, res: Response) => {
     if (result.rows.length === 0) return res.status(404).json({ error: 'Quittance introuvable' });
 
     const q = result.rows[0];
+    // Facture préparée dans Pennylane : c'est son PDF (modèle et numéro de la société) qui fait foi
+    if (await envoyerPdfPennylane(q, res)) return;
+    if (q.status === 'brouillon') return res.status(409).json({ error: 'Brouillon : PDF indisponible.' });
     const periodDate = new Date(q.period_start);
     const mois = periodDate.getMonth() + 1;
     const annee = periodDate.getFullYear();

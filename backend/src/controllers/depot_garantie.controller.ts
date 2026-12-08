@@ -101,12 +101,12 @@ export const getCalculSortie = async (req: AuthRequest, res: Response) => {
     // Détail quittances par statut
     const quittancesResult = await pool.query(`
       SELECT
-        COALESCE(SUM(total_ttc) FILTER (WHERE status != 'annule'), 0) AS total_emis_et_paye,
+        COALESCE(SUM(total_ttc) FILTER (WHERE status NOT IN ('annule', 'brouillon')), 0) AS total_emis_et_paye,
         COALESCE(SUM(total_ttc) FILTER (WHERE status = 'emis'),    0) AS total_emis,
         COALESCE(SUM(total_ttc) FILTER (WHERE status = 'paye'),    0) AS total_paye_quitt,
         COALESCE(SUM(total_ttc) FILTER (WHERE status = 'annule'),  0) AS total_annule,
         COUNT(*) FILTER (WHERE status = 'emis')    AS nb_emis,
-        COUNT(*) FILTER (WHERE status != 'annule') AS nb_total
+        COUNT(*) FILTER (WHERE status NOT IN ('annule', 'brouillon')) AS nb_total
       FROM quittances
       WHERE bail_id = $1
     `, [id]);

@@ -3,16 +3,16 @@ import pool from '../config/database';
 import { BailRapprochable, clePayeur, clientPropose, rapprocher } from '../services/rapprochement.service';
 import { AuthRequest, getAuthorizedSciIds, resolveRequestSciIds } from '../middleware/auth.middleware';
 
-const PENNYLANE_BASE = 'https://app.pennylane.com/api/external/v2';
+export const PENNYLANE_BASE = 'https://app.pennylane.com/api/external/v2';
 
 // ─── Accès Pennylane d'une SCI ───────────────────────────────────────────────
 // 1. Jeton propre à la SCI (ancien mode, saisi à la main) s'il existe ;
 // 2. sinon jeton CABINET (PENNYLANE_FIRM_TOKEN) + en-tête X-Company-Id, pour
 //    toute SCI liée à sa société Pennylane (import cabinet / akili-pilot).
 // La lecture de la SCI passe par la RLS : pas d'accès à une SCI non autorisée.
-interface AccesPennylane { token: string; companyId: string | null }
+export interface AccesPennylane { token: string; companyId: string | null }
 
-function accesDepuis(row: { pennylane_api_token?: string | null; pennylane_company_id?: string | null }): AccesPennylane | null {
+export function accesDepuis(row: { pennylane_api_token?: string | null; pennylane_company_id?: string | null }): AccesPennylane | null {
   // Clé cabinet d'abord dès que la SCI est reliée à son dossier Pennylane : les
   // anciennes clés propres (par SCI) ne servent plus qu'aux SCI non reliées.
   const cabinet = process.env.PENNYLANE_FIRM_TOKEN?.trim();
@@ -28,7 +28,7 @@ async function getToken(sciId: number): Promise<AccesPennylane | null> {
   return r.rows[0] ? accesDepuis(r.rows[0]) : null;
 }
 
-function pennylaneHeaders(acces: string | AccesPennylane): Record<string, string> {
+export function pennylaneHeaders(acces: string | AccesPennylane): Record<string, string> {
   const a = typeof acces === 'string' ? { token: acces, companyId: null } : acces;
   return {
     'Authorization': `Bearer ${a.token}`,
