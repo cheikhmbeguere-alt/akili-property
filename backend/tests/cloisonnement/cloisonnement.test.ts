@@ -153,6 +153,16 @@ describe('immeubles et indices', () => {
     expect(liens.rows.map((l: any) => l.sci_id)).toEqual([id.sciA])
   })
 
+  it("un éditeur ne supprime pas les liens vers une SCI qu'il n'a pas", async () => {
+    const autre = await enSuperadmin(async (c) => (await c.query<{ id: number }>(
+      `INSERT INTO sci (code, name, tenant_id) VALUES ($1, 'SCI A2', $2) RETURNING id`, [`${M}-A2`, id.clientA])).rows[0].id)
+    await rawPool.query('INSERT INTO sci_immeuble (sci_id, immeuble_id) VALUES ($1, $2)', [autre, id.immA])
+    const r = await appeler(id.editeurA, 'PUT', `/api/immeubles/${id.immA}`, { sci_links: [] })
+    expect(r.status).toBe(200)
+    const liens = await rawPool.query('SELECT sci_id FROM sci_immeuble WHERE immeuble_id = $1 ORDER BY sci_id', [id.immA])
+    expect(liens.rows.map((l: any) => l.sci_id)).toEqual([autre])
+  })
+
   it('seul le superadmin saisit une valeur d indice (commune à tous les clients)', async () => {
     const r = await appeler(id.adminA, 'POST', '/api/indexations/indices/1/values', { year: 2099, quarter: 1, value: 999 })
     expect(r.status).toBe(403)

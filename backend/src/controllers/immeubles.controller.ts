@@ -185,11 +185,13 @@ export const updateImmeuble = async (req: AuthRequest, res: Response) => {
       return res.status(404).json({ error: 'Immeuble not found' });
     }
 
-    // Liens SCI : seulement vers des SCI du périmètre du compte (comme à la création)
-    if (req.user!.role !== 'superadmin' && Array.isArray(sci_links) && sci_links.length > 0) {
+    // Liens SCI : un compte non superadmin ne touche qu'aux liens de ses SCI.
+    // Les liens vers les autres SCI sont conservés tels quels.
+    let autorisees: number[] | null = null; // null = superadmin, tout
+    if (req.user!.role !== 'superadmin') {
       const { id: userId, role, tenantId } = req.user!;
-      const autorisees = await getAuthorizedSciIds(userId, role, tenantId ?? null);
-      if (sci_links.some((l: any) => !autorisees.includes(Number(l.sci_id)))) {
+      autorisees = await getAuthorizedSciIds(userId, role, tenantId ?? null);
+      if (Array.isArray(sci_links) && sci_links.some((l: any) => !autorisees!.includes(Number(l.sci_id)))) {
         await client.query('ROLLBACK');
         return res.status(403).json({ error: 'SCI hors de votre périmètre' });
       }
@@ -197,8 +199,12 @@ export const updateImmeuble = async (req: AuthRequest, res: Response) => {
 
     // Mettre à jour les liens SCI si fournis
     if (sci_links !== undefined) {
-      // Supprimer les anciens liens
-      await client.query('DELETE FROM sci_immeuble WHERE immeuble_id = $1', [id]);
+      // Supprimer les anciens liens (ceux du périmètre seulement, hors superadmin)
+      if (autorisees === null) {
+        await client.query('DELETE FROM sci_immeuble WHERE immeuble_id = $1', [id]);
+      } else {
+        await client.query('DELETE FROM sci_immeuble WHERE immeuble_id = $1 AND sci_id = ANY($2::int[])', [id, autorisees]);
+      }
 
       // Créer les nouveaux liens
       if (Array.isArray(sci_links) && sci_links.length > 0) {
