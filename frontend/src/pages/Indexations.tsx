@@ -772,7 +772,8 @@ function IndiceCard({ indice, onAddValue }: { indice: any; onAddValue: () => voi
           </div>
         </div>
         <div className="flex items-center gap-2">
-          <Protect minRole="editor">
+          {/* Indices communs à tous les clients : saisie réservée au superadmin */}
+          <Protect minRole="superadmin">
             <button
               onClick={onAddValue}
               className="btn-secondary !px-3 !py-1.5 text-xs">

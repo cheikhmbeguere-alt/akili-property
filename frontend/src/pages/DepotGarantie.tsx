@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { depotGarantieAPI } from '../services/api'
+import Protect from '../components/Protect'
 import SortieLocataireModal from '../components/SortieLocataireModal'
 import { LogOut, Lock } from 'lucide-react'
 import { PageHeader, KpiTile, EmptyState, Spinner, StatusBadge, fmtMontant, fmtNombre, type Statut } from '../components/ui'
@@ -118,11 +119,13 @@ export default function DepotGarantie() {
                       </td>
                       <td className="px-4 py-3">
                         {r.bail_status === 'actif' && (
-                          <button
-                            onClick={() => setSortieModal(r.bail_id)}
-                            className="btn-secondary !px-3 !py-1 text-xs whitespace-nowrap">
-                            <LogOut size={14} strokeWidth={1.5} aria-hidden /> Sortie
-                          </button>
+                          <Protect minRole="editor">
+                            <button
+                              onClick={() => setSortieModal(r.bail_id)}
+                              className="btn-secondary !px-3 !py-1 text-xs whitespace-nowrap">
+                              <LogOut size={14} strokeWidth={1.5} aria-hidden /> Sortie
+                            </button>
+                          </Protect>
                         )}
                         {r.bail_status === 'terminé' && r.sortie_id && (
                           <div className="text-xs" style={{ color: '#6B6B6B' }}>
