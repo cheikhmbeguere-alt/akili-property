@@ -1,6 +1,33 @@
 import { Response } from 'express';
 import pool from '../config/database';
-import { AuthRequest, resolveRequestSciIds } from '../middleware/auth.middleware';
+import { AuthRequest, resolveRequestSciIds, sciAutorisee, bailVisible } from '../middleware/auth.middleware';
+
+// Une charge appartient à une SCI du compte ; ses rattachements (immeuble, lot,
+// bail) doivent être dans cette SCI. charges_reelles n'a pas de RLS.
+async function rattachementInterdit(req: AuthRequest, c: any): Promise<string | null> {
+  if (!(await sciAutorisee(req, c.sci_id))) return 'SCI hors de votre périmètre';
+  if (c.immeuble_id != null) {
+    const r = await pool.query('SELECT 1 FROM sci_immeuble WHERE sci_id = $1 AND immeuble_id = $2', [c.sci_id, c.immeuble_id]);
+    if (!r.rows.length) return 'Immeuble hors de cette SCI';
+  }
+  if (c.lot_id != null) {
+    const r = await pool.query(
+      'SELECT 1 FROM lots l JOIN sci_immeuble si ON si.immeuble_id = l.immeuble_id WHERE l.id = $1 AND si.sci_id = $2',
+      [c.lot_id, c.sci_id]);
+    if (!r.rows.length) return 'Lot hors de cette SCI';
+  }
+  if (c.bail_id != null && !(await bailVisible(c.bail_id))) return 'Bail hors de votre périmètre';
+  return null;
+}
+
+// La charge existe-t-elle dans le périmètre du compte ?
+async function chargeDuCompte(req: AuthRequest, id: string): Promise<any | null> {
+  if (!/^\d{1,9}$/.test(id)) return null;
+  const r = await pool.query('SELECT * FROM charges_reelles WHERE id = $1', [id]);
+  if (!r.rows.length) return null;
+  if (req.user!.role === 'superadmin') return r.rows[0];
+  return (await sciAutorisee(req, r.rows[0].sci_id)) ? r.rows[0] : null;
+}
 
 const TYPES_CHARGE = ['eau', 'electricite', 'chauffage', 'gaz', 'gardiennage',
   'entretien', 'travaux', 'assurance', 'taxe_fonciere', 'autre'];
@@ -65,6 +92,8 @@ export const createChargeReelle = async (req: AuthRequest, res: Response) => {
     return res.status(400).json({ error: 'Champs requis : periode_annee, libelle, montant_ttc' });
   }
   try {
+    const interdit = await rattachementInterdit(req, { sci_id, immeuble_id, lot_id, bail_id });
+    if (interdit) return res.status(403).json({ error: interdit });
     const result = await pool.query(`
       INSERT INTO charges_reelles
         (sci_id, immeuble_id, lot_id, bail_id, periode_annee, periode_mois,
@@ -100,6 +129,15 @@ export const updateChargeReelle = async (req: AuthRequest, res: Response) => {
   } = req.body;
 
   try {
+    const avant = await chargeDuCompte(req, id);
+    if (!avant) return res.status(404).json({ error: 'Charge introuvable' });
+    const interdit = await rattachementInterdit(req, {
+      sci_id: sci_id ?? avant.sci_id,
+      immeuble_id: immeuble_id ?? avant.immeuble_id,
+      lot_id: lot_id ?? null,
+      bail_id: bail_id ?? null,
+    });
+    if (interdit) return res.status(403).json({ error: interdit });
     const result = await pool.query(`
       UPDATE charges_reelles SET
         sci_id        = COALESCE($1,  sci_id),
@@ -138,6 +176,7 @@ export const updateChargeReelle = async (req: AuthRequest, res: Response) => {
 export const deleteChargeReelle = async (req: AuthRequest, res: Response) => {
   const { id } = req.params;
   try {
+    if (!(await chargeDuCompte(req, id))) return res.status(404).json({ error: 'Charge introuvable' });
     const result = await pool.query('DELETE FROM charges_reelles WHERE id=$1 RETURNING id', [id]);
     if (!result.rows.length) return res.status(404).json({ error: 'Charge introuvable' });
     res.json({ deleted: true });
@@ -161,6 +200,8 @@ export const importBatchCharges = async (req: AuthRequest, res: Response) => {
 
     for (const item of items) {
       try {
+        const interdit = await rattachementInterdit(req, item);
+        if (interdit) { errors.push(`${item.libelle}: ${interdit}`); continue; }
         await client.query(`
           INSERT INTO charges_reelles
             (sci_id, immeuble_id, lot_id, bail_id, periode_annee, periode_mois,

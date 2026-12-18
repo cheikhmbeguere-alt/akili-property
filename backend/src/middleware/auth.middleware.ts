@@ -113,7 +113,9 @@ export const resolveRequestSciIds = async (
   if (role === 'admin') {
     // Admin tenant : données de son tenant uniquement
     if (!tenantId) return [];
-    if (!sciIdParam) return null; // null = toutes les SCI du tenant (RLS s'en charge)
+    // Liste explicite, jamais null : plusieurs tables (charges_reelles,
+    // indexations, dépôts…) n'ont pas de RLS, seul ce filtre les cloisonne.
+    if (!sciIdParam) return getAuthorizedSciIds(userId, role, tenantId);
     // Vérifier que le sci_id demandé appartient bien au tenant de l'admin
     const check = await pool.query(
       'SELECT id FROM sci WHERE id = $1 AND tenant_id = $2',
@@ -126,6 +128,24 @@ export const resolveRequestSciIds = async (
   const authorizedIds = await getAuthorizedSciIds(userId, role, tenantId);
   if (!sciIdParam) return authorizedIds;
   return authorizedIds.includes(sciIdParam) ? [sciIdParam] : [];
+};
+
+// ─── Cloisonnement des tables sans RLS ────────────────────────────────────────
+// La SCI est-elle dans le périmètre du compte ? (superadmin : toujours)
+export const sciAutorisee = async (req: AuthRequest, sciId: unknown): Promise<boolean> => {
+  const id = Number(sciId);
+  if (!Number.isInteger(id) || id <= 0 || id > 2147483647) return false;
+  const { role, id: userId, tenantId } = req.user!;
+  if (role === 'superadmin') return true;
+  return (await getAuthorizedSciIds(userId, role, tenantId ?? null)).includes(id);
+};
+
+// Le bail est-il visible par le compte ? baux est sous RLS : la lecture passe
+// par le contexte de la requête, un bail d'un autre client n'est pas trouvé.
+export const bailVisible = async (bailId: unknown): Promise<boolean> => {
+  const id = Number(bailId);
+  if (!Number.isInteger(id) || id <= 0 || id > 2147483647) return false;
+  return (await pool.query('SELECT 1 FROM baux WHERE id = $1', [id])).rows.length > 0;
 };
 
 // Middleware générique — requireRole('editor', 'admin')

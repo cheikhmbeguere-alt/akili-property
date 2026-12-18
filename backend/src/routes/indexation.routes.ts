@@ -22,7 +22,8 @@ router.post('/apply-batch',         requireRole('editor', 'admin'), applyBatchIn
 router.get('/historique',           getHistorique);
 router.get('/indices',              getIndices);
 router.get('/indices/:id/values',   getIndiceValues);
-router.post('/indices/:id/values',  requireRole('editor', 'admin'), addIndiceValue);
+// Indices communs à tous les clients : saisie réservée au superadmin
+router.post('/indices/:id/values',  requireRole('superadmin'), addIndiceValue);
 router.post('/sync-insee',          requireRole('admin'), syncInsee);
 
 export default router;

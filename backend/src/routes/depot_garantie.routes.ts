@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { authMiddleware } from '../middleware/auth.middleware';
+import { authMiddleware, requireRole } from '../middleware/auth.middleware';
 import {
   getDepotGarantie,
   getCalculSortie,
@@ -12,7 +12,7 @@ router.use(authMiddleware);
 
 router.get('/',                         getDepotGarantie);
 router.get('/baux/:id/calcul-sortie',   getCalculSortie);
-router.post('/baux/:id/sortie',         enregistrerSortie);
+router.post('/baux/:id/sortie',         requireRole('editor', 'admin'), enregistrerSortie);
 router.get('/mouvements/:bailId',       getMouvements);
 
 export default router;

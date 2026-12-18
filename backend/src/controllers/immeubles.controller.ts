@@ -185,6 +185,16 @@ export const updateImmeuble = async (req: AuthRequest, res: Response) => {
       return res.status(404).json({ error: 'Immeuble not found' });
     }
 
+    // Liens SCI : seulement vers des SCI du périmètre du compte (comme à la création)
+    if (req.user!.role !== 'superadmin' && Array.isArray(sci_links) && sci_links.length > 0) {
+      const { id: userId, role, tenantId } = req.user!;
+      const autorisees = await getAuthorizedSciIds(userId, role, tenantId ?? null);
+      if (sci_links.some((l: any) => !autorisees.includes(Number(l.sci_id)))) {
+        await client.query('ROLLBACK');
+        return res.status(403).json({ error: 'SCI hors de votre périmètre' });
+      }
+    }
+
     // Mettre à jour les liens SCI si fournis
     if (sci_links !== undefined) {
       // Supprimer les anciens liens

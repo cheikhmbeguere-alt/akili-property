@@ -43,8 +43,9 @@ export const dbContextMiddleware = async (
   } catch (err) {
     console.error('[db-context] Impossible d\'ouvrir le contexte DB:', err);
     if (client) client.release();
-    // On continue sans contexte RLS (les filtres applicatifs restent actifs)
-    next();
+    // Jamais de requête authentifiée sans contexte RLS : sans lui, les
+    // politiques laissent tout voir (app.user_id vide). On refuse.
+    res.status(503).json({ error: 'Service momentanément indisponible, réessayez.' });
     return;
   }
 

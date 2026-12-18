@@ -1,6 +1,6 @@
 import { Response } from 'express';
 import pool from '../config/database';
-import { AuthRequest, resolveRequestSciIds } from '../middleware/auth.middleware';
+import { AuthRequest, resolveRequestSciIds, bailVisible } from '../middleware/auth.middleware';
 
 // ─── GET /api/depot-garantie ───────────────────────────────────────────────────
 // Vue d'ensemble : tous les baux (actifs + terminés avec sortie < 6 mois)
@@ -261,6 +261,7 @@ export const enregistrerSortie = async (req: AuthRequest, res: Response) => {
 export const getMouvements = async (req: AuthRequest, res: Response) => {
   try {
     const { bailId } = req.params;
+    if (!(await bailVisible(bailId))) return res.status(404).json({ error: 'Bail introuvable' });
     const result = await pool.query(`
       SELECT dgm.*, u.first_name || ' ' || u.last_name AS created_by_name
       FROM depot_garantie_mouvements dgm

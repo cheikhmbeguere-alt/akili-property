@@ -1,6 +1,6 @@
 import { Response } from 'express';
 import pool from '../config/database';
-import { AuthRequest, resolveRequestSciIds } from '../middleware/auth.middleware';
+import { AuthRequest, resolveRequestSciIds, bailVisible } from '../middleware/auth.middleware';
 
 // ─── Rapport impayés ─────────────────────────────────────────────────────────
 // Pour chaque bail actif :
@@ -108,6 +108,7 @@ export const createRelance = async (req: AuthRequest, res: Response) => {
     const { type, montant_du, notes } = req.body;
 
     if (!type) return res.status(400).json({ error: 'Le type de relance est requis' });
+    if (!(await bailVisible(bail_id))) return res.status(404).json({ error: 'Bail introuvable' });
 
     const validTypes = ['relance1', 'relance2', 'mise_en_demeure'];
     if (!validTypes.includes(type)) {
@@ -129,6 +130,7 @@ export const createRelance = async (req: AuthRequest, res: Response) => {
 
 export const getRelancesByBail = async (req: AuthRequest, res: Response) => {
   try {
+    if (!(await bailVisible(req.params.bail_id))) return res.status(404).json({ error: 'Bail introuvable' });
     const result = await pool.query(
       `SELECT r.*,
          u.first_name AS created_by_name
